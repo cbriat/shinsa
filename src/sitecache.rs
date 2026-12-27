@@ -128,6 +128,20 @@ impl SiteCache {
         Ok(())
     }
 
+    /// Everyone in the stored Reviewers lists and looked up by PIN, with
+    /// their site.
+    pub fn people_seen(&self) -> Vec<(String, &Candidate)> {
+        let site_of = |k: &str| k.split([' ', '|']).next().unwrap_or("").to_string();
+        let mut v: Vec<(String, &Candidate)> = self.reviewers.iter().flat_map(|(k, r)| r.all.iter().map(move |c| (site_of(k), c))).collect();
+        v.extend(self.people.iter().map(|(k, p)| (site_of(k), &p.person)));
+        v
+    }
+
+    /// Every list kept, by key ("site journal|role|include all|scope").
+    pub fn lists(&self) -> &BTreeMap<String, StoredList> {
+        &self.lists
+    }
+
     pub fn list(&self, key: &str) -> Option<&StoredList> {
         self.lists.get(key)
     }

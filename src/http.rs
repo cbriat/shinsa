@@ -1,5 +1,5 @@
 use crate::page::{Entry, EntryValue, Form, Page};
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use encoding_rs::{Encoding, WINDOWS_1252};
 use reqwest::blocking::{Client, Response, multipart};
 use reqwest::header::{CONTENT_DISPOSITION, CONTENT_TYPE, ORIGIN, REFERER};
@@ -101,6 +101,11 @@ impl Http {
                 env!("CARGO_PKG_VERSION")
             ))
             .timeout(Duration::from_secs(90))
+            // After sleep or a network change, kept connections may be dead:
+            // fail fast and do not reuse idle ones for long.
+            .connect_timeout(Duration::from_secs(20))
+            .pool_idle_timeout(Duration::from_secs(30))
+            .tcp_keepalive(Duration::from_secs(30))
             .build()?;
         if let Some(d) = &trace_dir {
             std::fs::create_dir_all(d)?;
@@ -125,7 +130,7 @@ impl Http {
         if let Some(r) = referer {
             rq = rq.header(REFERER, r);
         }
-        let resp = rq.send().with_context(|| format!("GET {url}"))?;
+        let resp = rq.send().map_err(|e| unreachable(e, &format!("GET {url}")))?;
         self.finish(resp, &format!("GET {url}"))
     }
 
@@ -194,7 +199,7 @@ impl Http {
             let sep = if form.action.contains('?') { '&' } else { '?' };
             self.client.get(format!("{}{}{}", form.action, sep, urlencode(&entries, enc))).header(REFERER, &page.url).send()
         }
-        .with_context(|| label.to_string())?;
+        .map_err(|e| unreachable(e, label))?;
         self.trace_request(label, &entries);
         Ok(resp)
     }
@@ -221,7 +226,7 @@ impl Http {
             .header(ORIGIN, origin_of(url))
             .body(body)
             .send()
-            .with_context(|| format!("POST {url}"))?;
+            .map_err(|e| unreachable(e, &format!("POST {url}")))?;
         let status = resp.status();
         let (text, _) = decode(resp)?;
         self.trace_text(&format!("AJAX {url}"), &text);
@@ -261,6 +266,14 @@ impl Http {
         let Some(dir) = &self.trace_dir else { return };
         let _ = std::fs::write(dir.join(format!("{:04}-response.html", self.seq)), format!("<!-- {label} -->\n{text}"));
     }
+}
+
+/// A request that got no answer: say so plainly (the connection, not the site).
+fn unreachable(e: reqwest::Error, label: &str) -> anyhow::Error {
+    let host = e.url().and_then(|u| u.host_str()).unwrap_or("the site").to_string();
+    let why = if e.is_timeout() { "it did not answer in time" } else if e.is_connect() { "no connection could be made" } else { "the connection failed" };
+    eprintln!("docket: {label}: {e:#}");
+    anyhow::anyhow!("could not reach {host}: {why} (is the internet connection down?). Try again once it is back: Docket logs in again by itself")
 }
 
 fn decode(resp: Response) -> Result<(String, &'static Encoding)> {

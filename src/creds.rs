@@ -62,6 +62,11 @@ pub struct Config {
     /// Keep ~/Downloads/Docket deadlines.ics up to date whenever a list is read.
     #[serde(default)]
     pub calendar_file: bool,
+    /// Look for a new release of Docket on GitHub once a day; None: on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_updates: Option<bool>,    /// Keep the reviews and archive items read, to search them (texts.rs).
+    #[serde(default)]
+    pub keep_texts: bool,
 }
 
 /// A site's journal code and role label, as last opened there.
@@ -84,11 +89,14 @@ pub struct Automation {
     pub hours: Option<[u32; 2]>,
     /// Send only from Monday to Friday.
     pub weekdays_only: bool,
+    /// Away from the first day to the second (both included): nothing
+    /// automatic is sent; what falls due meanwhile goes out on the day after.
+    pub away: Option<[chrono::NaiveDate; 2]>,
 }
 
 impl Default for Automation {
     fn default() -> Self {
-        Automation { paused: false, every_minutes: 30, hours: None, weekdays_only: false }
+        Automation { paused: false, every_minutes: 30, hours: None, weekdays_only: false, away: None }
     }
 }
 
@@ -103,6 +111,11 @@ impl Automation {
         use chrono::{Datelike, Timelike, Weekday};
         if self.paused {
             return Err("all automation is paused (Settings → Automation)".into());
+        }
+        if let Some([from, to]) = self.away {
+            if (from..=to).contains(&now.date()) {
+                return Err(format!("you are away until {} (Settings → Automation)", to.format("%B %-d, %Y")));
+            }
         }
         if self.weekdays_only && matches!(now.weekday(), Weekday::Sat | Weekday::Sun) {
             return Err("sending only on weekdays (Settings → Automation)".into());
@@ -150,11 +163,16 @@ pub struct InviteDefaults {
     pub no_answer_days: u32,
     pub attach: bool,
     pub copy: bool,
+    /// Automatic invitations pass over someone who already has this many
+    /// open reviews with you (0: no limit), or was asked in the last
+    /// `cooldown_days` days (0: no wait). Shown in Find reviewers too.
+    pub max_open: u32,
+    pub cooldown_days: u32,
 }
 
 impl Default for InviteDefaults {
     fn default() -> Self {
-        InviteDefaults { needed: 2, at_once: 3, no_answer_days: 7, attach: false, copy: false }
+        InviteDefaults { needed: 2, at_once: 3, no_answer_days: 7, attach: false, copy: false, max_open: 0, cooldown_days: 0 }
     }
 }
 
@@ -167,11 +185,13 @@ pub struct MessageDefaults {
     pub my_eyes_only: bool,
     /// The calendar beside the text of a message.
     pub calendar: bool,
+    /// Extending deadlines: "Tell the reviewers about the new deadline" ticked at first.
+    pub tell_extension: bool,
 }
 
 impl Default for MessageDefaults {
     fn default() -> Self {
-        MessageDefaults { cc: String::new(), copy_me: true, do_not_archive: false, my_eyes_only: false, calendar: true }
+        MessageDefaults { cc: String::new(), copy_me: true, do_not_archive: false, my_eyes_only: false, calendar: true, tell_extension: false }
     }
 }
 
@@ -189,6 +209,10 @@ impl Config {
     /// Whether to keep a copy of the sites' lists (on unless turned off).
     pub fn keeps_site_copy(&self) -> bool {
         self.keep_site_copy.unwrap_or(true)
+    }
+
+    pub fn checks_updates(&self) -> bool {
+        self.check_updates.unwrap_or(true)
     }
 
     pub fn login_for(&self, site: &str) -> Option<String> {
@@ -396,9 +420,9 @@ pub fn save_config(c: &Config) -> Result<()> {
 /// The files of the settings folder that move to another computer: logins,
 /// PINs, choices and preferences, the message templates and signature, the
 /// schedules, the site notes and what was already sent, the decision
-/// templates and the private memos on reviews.
+/// templates, the private memos on reviews and the reviewer marks.
 /// Passwords stay in the Keychain.
-const SETTINGS_FILES: [&str; 7] = ["config.json", "templates.json", "schedules.json", "notes.json", "decision_templates.json", "memos.json", "history.json"];
+const SETTINGS_FILES: [&str; 8] = ["config.json", "templates.json", "schedules.json", "notes.json", "decision_templates.json", "memos.json", "history.json", "reviewer-marks.json"];
 const SETTINGS_FORMAT: &str = "Docket settings";
 
 /// All settings in one JSON document.
@@ -744,6 +768,10 @@ mod tests {
         a.weekdays_only = true;
         assert!(a.may_send(at(27, 12)).is_ok() && a.may_send(at(28, 12)).is_err() && a.may_send(at(29, 12)).is_err());
         a.weekdays_only = false;
+        a.away = Some([at(26, 0).date(), at(27, 0).date()]);
+        assert!(a.may_send(at(27, 12)).unwrap_err().contains("away until November 27, 2026"));
+        assert!(a.may_send(at(25, 12)).is_ok() && a.may_send(at(30, 12)).is_ok(), "only while away");
+        a.away = None;
         a.paused = true;
         assert!(a.may_send(at(27, 12)).is_err());
         assert_eq!(Automation { every_minutes: 7, ..Default::default() }.every().as_secs(), 1800);

@@ -26,7 +26,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWi
 use tao::window::{Window, WindowBuilder, WindowId};
 use objc2::{AnyThread, MainThreadMarker, MainThreadOnly};
 use objc2::rc::Retained;
-use objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
+use objc2_app_kit::{NSApplication, NSAutoresizingMaskOptions, NSView, NSWindow};
 use objc2_foundation::{NSString, NSURL};
 use objc2_pdf_kit::{PDFDocument, PDFView};
 use tao::platform::macos::WindowExtMacOS;
@@ -109,6 +109,8 @@ struct Choice {
 /// The menus whose items follow the main window.
 struct Menus {
     file_items: Vec<MenuItem>,
+    /// Made the app's Window menu once the menu bar is installed.
+    window: Submenu,
     journal: Submenu,
     reviews: Submenu,
     invitations: Submenu,
@@ -169,6 +171,8 @@ const ZOOM_OUT: &str = "zoom-out";
 const ZOOM_RESET: &str = "zoom-reset";
 const QUIT: &str = "quit";
 const SHOW_MAIN: &str = "show-main";
+/// Close every window but the main one.
+const CLOSE_OTHERS: &str = "close-others";
 /// Prefix of the items handled by the main window's page ("p:action:argument").
 const PAGE: &str = "p:";
 /// Find in the window in front, whichever it is.
@@ -217,6 +221,15 @@ pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
         match event {
             Event::NewEvents(StartCause::Init) => {
                 menu.init_for_nsapp();
+                // Only now: muda finds the Window menu through the installed menu
+                // bar. With it, macOS lists the windows there and in the Dock
+                // icon's menu (where minimized windows are, when they go into the
+                // app's icon).
+                shell.menus.window.set_as_windows_menu_for_nsapp();
+                if cfg!(debug_assertions) || std::env::var_os("DOCKET_DEBUG_WINDOWS").is_some() {
+                    let has = MainThreadMarker::new().is_some_and(|m| NSApplication::sharedApplication(m).windowsMenu().is_some());
+                    eprintln!("docket: Window menu set for macOS: {has}");
+                }
                 shell.refresh_menus();
                 // The menu-bar icon can only be made once the event loop runs.
                 match shell.make_tray() {
@@ -379,6 +392,8 @@ fn review_items(st: &MenuState) -> Items {
         item(format!("{PAGE}notes-pending"), format!("Send Pending Site Notes{}…", count(st.pending)), st.pending > 0),
         check(format!("{PAGE}settings:automation"), "Site Notes (Thanks, Confirmations, Reminders)…", true, st.notes_on),
         item(format!("{PAGE}templates"), "Edit Message Templates…", st.logged_in),
+        item(format!("{PAGE}marks"), "Reviewer Marks…", true),
+        item(format!("{PAGE}ack"), "Reviewer Acknowledgements…", st.logged_in),
     ]);
     v
 }
@@ -473,6 +488,7 @@ fn build_menu() -> Result<(Menu, Menus)> {
             &file_items[2],
             &PredefinedMenuItem::separator(),
             &PredefinedMenuItem::close_window(Some("Close Window")),
+            &MenuItem::with_id(CLOSE_OTHERS, "Close Other Windows", true, cmd(Modifiers::META | Modifiers::ALT, Code::KeyW)),
         ],
     )?;
     let edit = Submenu::with_items(
@@ -498,18 +514,20 @@ fn build_menu() -> Result<(Menu, Menus)> {
         true,
         &[
             &MenuItem::with_id(SHOW_MAIN, "Main Window", true, cmd(Modifiers::META, Code::Digit1)),
+            &MenuItem::with_id(format!("{PAGE}today"), "Needs You Today", true, cmd(shift, Code::KeyT)),
+            &MenuItem::with_id(format!("{PAGE}search"), "Search Stored Data", true, cmd(shift, Code::KeyF)),
             &MenuItem::with_id(format!("{PAGE}calendar"), "Calendar", true, cmd(shift, Code::KeyK)),
             &MenuItem::with_id(format!("{PAGE}timeline"), "Timeline", true, cmd(shift, Code::KeyL)),
             &PredefinedMenuItem::separator(),
             &PredefinedMenuItem::minimize(None),
             &PredefinedMenuItem::maximize(Some("Zoom")),
             &PredefinedMenuItem::separator(),
+            &MenuItem::with_id(CLOSE_OTHERS, "Close Other Windows", true, None),
             &PredefinedMenuItem::bring_all_to_front(None),
         ],
     )?;
-    window.set_as_windows_menu_for_nsapp();
     let menu = Menu::with_items(&[&app, &file, &edit, &view, &journal, &reviews, &invitations, &window])?;
-    Ok((menu, Menus { file_items, journal, reviews, invitations, view }))
+    Ok((menu, Menus { file_items, window, journal, reviews, invitations, view }))
 }
 
 impl Shell {
@@ -594,6 +612,33 @@ impl Shell {
         }
     }
 
+    /// Close every window but the main one, as with their close buttons (a
+    /// window with unsaved changes asks first; one at work stays open).
+    fn close_others(&mut self) {
+        let ids: Vec<WindowId> = self.wins.keys().copied().filter(|id| Some(*id) != self.main).collect();
+        for id in ids {
+            if !self.refuse_close(Some(id)) {
+                if let Some(w) = self.wins.get(&id) {
+                    w.window.set_visible(false);
+                }
+                self.close(id);
+            }
+        }
+    }
+
+    /// Put every open window in the Window menu, and so in the Dock icon's
+    /// menu: macOS can leave out those opened while Docket had no Dock icon.
+    fn list_windows(&self) {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let app = NSApplication::sharedApplication(mtm);
+        for w in self.wins.values().filter(|w| w.window.is_visible() || w.window.is_minimized()) {
+            // SAFETY: tao's ns_window is the live NSWindow owned by `w.window`.
+            let ns: &NSWindow = unsafe { &*(w.window.ns_window() as *const NSWindow) };
+            ns.setExcludedFromWindowsMenu(false);
+            app.changeWindowsItem_title_filename(ns, &NSString::from_str(&w.window.title()), false);
+        }
+    }
+
     /// Show the main window in front.
     fn show_main(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         if let Some(w) = self.main.and_then(|m| self.wins.get(&m)) {
@@ -607,7 +652,10 @@ impl Shell {
 
     /// Show or hide the Dock icon (and with it the app's menus) per Config::dock.
     fn update_dock(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
-        let open = self.wins.values().any(|w| w.window.is_visible());
+        self.list_windows();
+        // A minimized window counts: it lives in the Dock, and without the
+        // Dock icon it could not be brought back (nor shown by Ctrl+↓).
+        let open = self.wins.values().any(|w| w.window.is_visible() || w.window.is_minimized());
         let regular = match self.dock.as_str() {
             "always" => true,
             "never" => false,
@@ -616,6 +664,7 @@ impl Shell {
         if self.regular != Some(regular) {
             self.regular = Some(regular);
             target.set_activation_policy_at_runtime(if regular { ActivationPolicy::Regular } else { ActivationPolicy::Accessory });
+            self.list_windows();
             if let (true, Some(w)) = (regular, self.focused.and_then(|f| self.wins.get(&f)).filter(|w| w.window.is_visible())) {
                 w.window.set_focus();
             }
@@ -656,6 +705,7 @@ impl Shell {
             item("none", notes, false),
             sep(),
             item(SHOW_MAIN, "Open Docket", true),
+            item(CLOSE_OTHERS, "Close Other Windows", true),
             item(format!("{PAGE}calendar"), "Calendar…", true),
             sep(),
             thanks_item(st, 0),
@@ -695,7 +745,7 @@ impl Shell {
     fn page_command(&mut self, target: &EventLoopWindowTarget<UserEvent>, command: &str) {
         let (action, arg) = command.split_once(':').unwrap_or((command, ""));
         // These open their own window, or need none.
-        if !["settings", "pause-all", "site", "calendar", "timeline"].contains(&action) {
+        if !["settings", "pause-all", "site", "calendar", "timeline", "today", "search", "ack", "marks"].contains(&action) {
             self.show_main(target);
         }
         self.send_menu(self.main, action, arg);
@@ -832,6 +882,10 @@ impl Shell {
         let front = self.focused.and_then(|f| self.wins.get_mut(&f));
         match id {
             SHOW_MAIN => self.show_main(target),
+            CLOSE_OTHERS => {
+                self.close_others();
+                self.update_dock(target);
+            }
             FIND => self.send_menu(self.focused.or(self.main), "find", ""),
             QUIT => {
                 if self.refuse_close(None) {

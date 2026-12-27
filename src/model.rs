@@ -57,7 +57,7 @@ pub struct InviteResult {
 }
 
 /// A name from your Reviewers list on the Request a Review page.
-#[derive(Clone, Debug, Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, serde::Deserialize)]
 pub struct Candidate {
     pub pin: String,
     pub name: String,
@@ -77,6 +77,9 @@ pub struct Candidate {
     pub reasons: Vec<String>,
     /// Possible conflict of interest.
     pub conflict: Option<String>,
+    /// "0000-0000-0000-0000" when the list shows it (links PINs of other sites).
+    #[serde(default)]
+    pub orcid: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, serde::Deserialize)]
@@ -305,7 +308,8 @@ pub struct Conference {
 }
 
 /// One row of the Reviewer's workspace: a review requested from you.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Assignment {
     /// The journal's code, or "conf:<ConfID>" for a conference.
     pub journal: String,
@@ -343,7 +347,8 @@ pub struct Assignment {
 
 /// One of PaperPlaza's tags on a paper (editor's submissions list): a
 /// coloured box with a short label; its memo and scope are read on demand.
-#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, serde::Deserialize, PartialEq)]
+#[serde(default)]
 pub struct Tag {
     pub id: String,
     /// The colour's name as the site's tag box names it ("Lime").
@@ -366,7 +371,8 @@ pub struct TagDetails {
     pub private: bool,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Paper {
     /// Submission ID as used in hidden fields, e.g. "26-1234".
     pub id: String,
@@ -388,7 +394,8 @@ pub struct Paper {
     pub tags: Vec<Tag>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Review {
     pub paper_id: String,
     pub paper_title: String,
@@ -414,6 +421,7 @@ pub struct Review {
     pub from_submission: String,
     /// What the paper's log records as sent to the reviewer about this
     /// review, oldest first (read only for papers with an open review).
+    #[serde(skip_deserializing)]
     pub sent: Vec<Sent>,
 }
 
@@ -582,7 +590,7 @@ pub struct ArchiveItem {
     pub id: String,
     /// As shown ("August 7, 2026 13:27").
     pub when: String,
-    /// Sortable: "2026-08-07 13:27" (empty if it could not be read).
+    /// Sortable: "2026-01-15 09:30" (empty if it could not be read).
     pub stamp: String,
     pub version: String,
     pub description: String,

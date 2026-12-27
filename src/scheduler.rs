@@ -304,9 +304,13 @@ pub fn run(session: &mut Session, store: &mut Store, only: Option<u64>) -> Vec<S
         .filter(|s| s.site == session.site() && only.map_or(s.state == State::Active, |id| s.id == id && s.state != State::Done))
         .map(|s| s.id)
         .collect();
+    let marks = crate::marks::Marks::load();
+    let busy = Busy::load();
     for id in ids {
         let Some(i) = store.schedules.iter().position(|s| s.id == id) else { continue };
         let mut s = store.schedules[i].clone();
+        busy.apply(&mut s, &marks);
+        apply_marks(&mut s, &marks);
         match run_one(session, &mut s) {
             Ok(line) => report.push(format!("{}: {line}", s.paper_number)),
             Err(e) => {
@@ -332,7 +336,13 @@ pub fn preview(session: &mut Session, store: &Store) -> (Vec<String>, bool) {
     let mut lines = Vec::new();
     let mut any = false;
     let site = session.site().to_string();
+    let marks = crate::marks::Marks::load();
+    let busy = Busy::load();
     for s in store.schedules.iter().filter(|s| s.site == site && s.state == State::Active) {
+        let mut s = s.clone();
+        busy.apply(&mut s, &marks);
+        apply_marks(&mut s, &marks);
+        let s = &s;
         let line = match current(session, s) {
             Err(e) => format!("cannot check: {e:#}"),
             Ok((_, d)) if d.done => format!("finished, {} of {} accepted", d.counts.accepted, s.needed),
@@ -354,6 +364,75 @@ pub fn preview(session: &mut Session, store: &Store) -> (Vec<String>, bool) {
         lines.push(format!("{}: {line}", s.paper_number));
     }
     (lines, any)
+}
+
+/// Names not yet invited that your reviewer marks say not to invite are
+/// skipped (and taken back when the mark no longer says so).
+pub fn apply_marks(s: &mut Schedule, marks: &crate::marks::Marks) {
+    let mut notes = Vec::new();
+    for b in s.queue.iter_mut().filter(|b| b.invited_on.is_none()) {
+        let why = marks.blocked(&s.site, &b.pin);
+        match (&b.skipped, why) {
+            (None, Some(w)) => {
+                notes.push(format!("{} will not be invited: {w}", b.name));
+                b.skipped = Some(w);
+            }
+            (Some(old), None) if old.starts_with(MARKED) => {
+                notes.push(format!("{} can be invited again (no longer marked “do not invite”)", b.name));
+                b.skipped = None;
+            }
+            _ => {}
+        }
+    }
+    for n in notes {
+        s.note(n);
+    }
+}
+
+/// The start of Marks::blocked's reason.
+const MARKED: &str = "marked “";
+
+/// The limits of Settings → Invitations on how busy a reviewer may be
+/// (open reviews with you, days since the last request) and what Docket
+/// has seen of the reviewers.
+pub struct Busy {
+    pub history: crate::history::History,
+    pub max_open: u32,
+    pub cooldown_days: u32,
+    pub today: NaiveDate,
+}
+
+impl Busy {
+    fn load() -> Busy {
+        let d = crate::creds::load_config().invite_defaults;
+        Busy { history: crate::history::History::load(), max_open: d.max_open, cooldown_days: d.cooldown_days, today: Local::now().date_naive() }
+    }
+
+    /// Names not yet invited who are too busy are passed over for now (and
+    /// taken back once they no longer are). A name skipped for another
+    /// reason is left as it is.
+    pub fn apply(&self, s: &mut Schedule, marks: &crate::marks::Marks) {
+        let mut notes = Vec::new();
+        for b in s.queue.iter_mut().filter(|b| b.invited_on.is_none()) {
+            let why = self.history.busy(&marks.person(&s.site, &b.pin, ""), self.today).too_busy(self.max_open, self.cooldown_days, self.today);
+            let ours = b.skipped.as_deref().is_some_and(|x| x.starts_with(crate::history::LOAD_REASON));
+            match (&b.skipped, why) {
+                (None, Some(w)) => {
+                    notes.push(format!("{} is passed over for now: {w}", b.name));
+                    b.skipped = Some(w);
+                }
+                (Some(_), Some(w)) if ours => b.skipped = Some(w),
+                (Some(_), None) if ours => {
+                    notes.push(format!("{} can be invited again (no longer too busy)", b.name));
+                    b.skipped = None;
+                }
+                _ => {}
+            }
+        }
+        for n in notes {
+            s.note(n);
+        }
+    }
 }
 
 /// The paper of `s` and what to do for it today.
@@ -550,6 +629,48 @@ mod tests {
 
     fn day(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn marked_reviewers_are_skipped() {
+        let mut s = sched(2, 2, &["1", "2", "3"]);
+        let mut m = crate::marks::Marks::default();
+        m.set(&s.site, "1", "R1", "", &["Retired".to_string()], "", "2026-12-23").unwrap();
+        m.set(&s.site, "2", "R2", "", &["Too slow".to_string()], "", "2026-12-23").unwrap();
+        apply_marks(&mut s, &m);
+        assert!(s.queue[0].skipped.as_deref().unwrap().contains("Retired"));
+        assert!(s.queue[1].skipped.is_none(), "a warning does not skip");
+        assert_eq!(pins(&decide(&s, "1", &[], day(2026, 12, 23))), ["2", "3"]);
+        // The mark goes: the name can be invited again.
+        m.set(&s.site, "1", "", "", &[], "", "2026-12-23").unwrap();
+        apply_marks(&mut s, &m);
+        assert!(s.queue[0].skipped.is_none());
+        assert_eq!(s.log.len(), 2);
+    }
+
+    #[test]
+    fn busy_reviewers_are_passed_over() {
+        let mut s = sched(2, 2, &["1", "2", "3"]);
+        let mut h = crate::history::History::default();
+        let r = |id: &str, pin: &str, status: &str| {
+            let st = crate::model::parse_status(status);
+            Review { review_id: id.into(), pin: pin.into(), paper_id: "P9".into(), status_raw: status.into(), state: st.state, state_date: st.date, due: st.due, ..Default::default() }
+        };
+        h.observe(&s.site, "J", &[r("11", "1", "Confirmed on December 1, 2026. Due on January 5, 2027"), r("12", "1", "Requested on December 10, 2026. Due on January 9, 2027"),
+                                  r("13", "2", "Received on December 20, 2026")], day(2026, 12, 20));
+        let marks = crate::marks::Marks::default();
+        let mut busy = Busy { history: h, max_open: 2, cooldown_days: 0, today: day(2026, 12, 24) };
+        busy.apply(&mut s, &marks);
+        assert!(s.queue[0].skipped.as_deref().unwrap().contains("has 2 open reviews"), "{:?}", s.queue[0].skipped);
+        assert!(s.queue[1].skipped.is_none() && s.queue[2].skipped.is_none());
+        assert_eq!(pins(&decide(&s, "1", &[], day(2026, 12, 24))), ["2", "3"]);
+        // Limits lifted: invited again. A mark's skip is not touched.
+        s.queue[2].skipped = Some("marked “Retired” in your reviewer marks".into());
+        busy.max_open = 0;
+        busy.apply(&mut s, &marks);
+        assert!(s.queue[0].skipped.is_none());
+        assert!(s.queue[2].skipped.as_deref().unwrap().starts_with("marked"));
+        assert_eq!(s.log.len(), 2);
     }
 
     #[test]

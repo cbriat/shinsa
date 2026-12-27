@@ -160,13 +160,15 @@ impl History {
     }
 
     /// The track record of every reviewer seen on this site (PIN, name,
-    /// record without its list of requests), for the reviewers' table.
-    pub fn all_records(&self, site: &str) -> Vec<(String, String, Record)> {
+    /// record without its list of requests), for the reviewers' table. A
+    /// PIN you said is the same person as another counts under that one.
+    pub fn all_records(&self, site: &str, marks: &crate::marks::Marks) -> Vec<(String, String, Record)> {
         let prefix = format!("{site}|");
-        let mut by_pin: BTreeMap<&str, Vec<&Seen>> = BTreeMap::new();
+        let mut by_pin: BTreeMap<String, Vec<&Seen>> = BTreeMap::new();
         for (k, s) in &self.reviews {
             if k.starts_with(&prefix) && !s.pin.is_empty() {
-                by_pin.entry(s.pin.as_str()).or_default().push(s);
+                let main = marks.main(&crate::marks::key(site, &s.pin)).rsplit('|').next().unwrap_or(&s.pin).to_string();
+                by_pin.entry(main).or_default().push(s);
             }
         }
         by_pin
@@ -181,17 +183,72 @@ impl History {
     }
 
     /// Everything seen of the reviewer with this PIN on this site, in any journal.
+    #[cfg(test)]
     pub fn record(&self, site: &str, pin: &str) -> Record {
-        let prefix = format!("{site}|");
-        let seen: Vec<&Seen> = self.reviews.iter().filter(|(k, s)| k.starts_with(&prefix) && s.pin == pin).map(|(_, s)| s).collect();
+        self.record_of(&[(site.to_string(), pin.to_string())])
+    }
+
+    /// Everything seen of these (site, PIN): one person's PINs.
+    pub fn record_of(&self, who: &[(String, String)]) -> Record {
+        let seen: Vec<&Seen> = self.reviews.iter().filter(|(k, s)| who.iter().any(|(site, pin)| s.pin == *pin && k.split('|').next() == Some(site))).map(|(_, s)| s).collect();
         Record::of(&seen)
     }
 
+    /// The track record of a PIN of `site` with the PINs you said are the
+    /// same person (on this site).
+    pub fn record_with(&self, site: &str, pin: &str, marks: &crate::marks::Marks) -> Record {
+        let who: Vec<(String, String)> = marks.person(site, pin, "").into_iter().filter(|(s, _)| s == site).collect();
+        self.record_of(&who)
+    }
+
     /// Track records of several reviewers at once (PIN → record), only those seen.
-    pub fn records(&self, site: &str, pins: &[&str]) -> BTreeMap<String, Record> {
-        pins.iter().map(|p| (p.to_string(), self.record(site, p))).filter(|(_, r)| r.requests > 0).collect()
+    pub fn records(&self, site: &str, pins: &[&str], marks: &crate::marks::Marks) -> BTreeMap<String, Record> {
+        pins.iter().map(|p| (p.to_string(), self.record_with(site, p, marks))).filter(|(_, r)| r.requests > 0).collect()
+    }
+
+    /// How busy a person is with you, on every site: review requests still
+    /// open (seen open in the last OPEN_FRESH_DAYS days) and the latest
+    /// request whose date is known.
+    pub fn busy(&self, who: &[(String, String)], today: NaiveDate) -> Load {
+        let mut l = Load::default();
+        for (k, s) in &self.reviews {
+            if !who.iter().any(|(site, pin)| s.pin == *pin && k.split('|').next() == Some(site)) {
+                continue;
+            }
+            if state_is_open(&s.state) && s.last_seen.is_some_and(|d| (today - d).num_days() <= OPEN_FRESH_DAYS) {
+                l.open += 1;
+            }
+            l.last_requested = l.last_requested.max(s.requested.or(s.answered).or(s.confirmed));
+        }
+        l
     }
 }
+
+/// An open request not seen for longer (its paper left the workspace) no
+/// longer counts as open in a reviewer's load.
+const OPEN_FRESH_DAYS: i64 = 45;
+
+#[derive(Clone, Copy, Debug, Default, Serialize, PartialEq)]
+pub struct Load {
+    pub open: usize,
+    pub last_requested: Option<NaiveDate>,
+}
+
+impl Load {
+    /// Why automatic invitations pass over this person, if they do (limits
+    /// of Settings → Invitations; 0: none). Starts with LOAD_REASON.
+    pub fn too_busy(&self, max_open: u32, cooldown_days: u32, today: NaiveDate) -> Option<String> {
+        if max_open > 0 && self.open >= max_open as usize {
+            return Some(format!("{LOAD_REASON}has {} open review{} with you (your limit: {max_open})", self.open, if self.open == 1 { "" } else { "s" }));
+        }
+        let ago = self.last_requested.map(|d| (today - d).num_days())?;
+        (cooldown_days > 0 && ago < cooldown_days as i64).then(|| {
+            format!("{LOAD_REASON}asked {} (you wait {cooldown_days} days between requests)", if ago <= 0 { "today".to_string() } else { format!("{ago} day{} ago", if ago == 1 { "" } else { "s" }) })
+        })
+    }
+}
+
+pub const LOAD_REASON: &str = "already ";
 
 /// A reviewer's track record, from what Docket has seen.
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
@@ -206,8 +263,12 @@ pub struct Record {
     pub timed: usize,
     pub late: usize,
     pub avg_days_late: Option<f64>,
-    /// Days from confirming to sending the review (where both dates were seen).
+    /// Days from confirming to sending the review (where both dates were
+    /// seen): the mean and the median.
     pub avg_days_to_review: Option<f64>,
+    pub median_days_to_review: Option<f64>,
+    /// The latest request whose date is known (else its answer's).
+    pub last_requested: Option<NaiveDate>,
     /// Reminder marks per received review.
     pub avg_reminders: Option<f64>,
     /// Deadlines extended (a later due date than the first one seen).
@@ -268,6 +329,7 @@ impl Record {
         let (mut all_late, mut to_answer) = (Vec::new(), Vec::new());
         let mut items: Vec<Item> = Vec::new();
         for s in seen {
+            r.last_requested = r.last_requested.max(s.requested.or(s.answered).or(s.confirmed));
             let mut days_late = None;
             if is_received(&s.state) {
                 r.received += 1;
@@ -320,6 +382,7 @@ impl Record {
         r.items = items;
         r.avg_days_late = mean(&late_days);
         r.avg_days_to_review = mean(&to_review);
+        r.median_days_to_review = median(&mut to_review);
         r.avg_reminders = mean(&reminders);
         r.median_days_to_answer = median(&mut to_answer);
         r.median_days_late = median(&mut all_late);
@@ -461,7 +524,7 @@ mod tests {
         assert_eq!(h.record("s", "9").grade, None);
         // Answering fast, one of three unanswered, no reminders: (2.5·1 + 2·(2/3) + 1.5·1) / 6 = 0.89, an A.
         assert_eq!(r.grade.as_deref(), Some("A"));
-        let all = h.all_records("s");
+        let all = h.all_records("s", &crate::marks::Marks::default());
         assert_eq!(all.iter().map(|(pin, _, _)| pin.as_str()).collect::<Vec<_>>(), ["7", "9"]);
         assert!(all.iter().all(|(_, _, r)| r.items.is_empty()));
     }
@@ -486,7 +549,8 @@ mod tests {
         let r = h.record("s", "7");
         assert_eq!((r.requests, r.received, r.declined, r.late, r.timed), (2, 1, 1, 1, 1));
         assert_eq!(r.avg_days_late, Some(4.0));
-        assert_eq!(r.avg_days_to_review, Some(38.0));
+        assert_eq!((r.avg_days_to_review, r.median_days_to_review), (Some(38.0), Some(38.0)));
+        assert_eq!(r.last_requested, Some(day(9, 2)), "the latest request (confirmed on September 2)");
         assert_eq!(r.avg_reminders, Some(2.0));
         // Answered in 2 days (declined); grade: on time 0 (weight 4), answer 1 (2.5),
         // answered 1 (2), reminders 1/3 (1.5): 5 of 10, a D.
@@ -494,13 +558,23 @@ mod tests {
         assert_eq!(r.summary, "2 requests · 1 received (1 of 1 late, 4 days on average) · 1 declined · 2.0 reminders per review · answers in 2 days · timeliness D");
         assert_eq!(h.record("s", "8").summary, "1 request · 1 received");
         assert_eq!(h.record("other site", "7").requests, 0);
-        assert_eq!(h.records("s", &["7", "9"]).len(), 1);
+        assert_eq!(h.records("s", &["7", "9"], &crate::marks::Marks::default()).len(), 1);
+        // Load: no open request; the latest known request (confirmed on September 2).
+        let who = [("s".to_string(), "7".to_string())];
+        let l = h.busy(&who, day(10, 12));
+        assert_eq!((l.open, l.last_requested), (0, Some(day(9, 2))));
+        assert!(l.too_busy(0, 0, day(10, 12)).is_none());
+        assert_eq!(l.too_busy(0, 60, day(10, 12)).unwrap(), "already asked 40 days ago (you wait 60 days between requests)");
+        assert!(l.too_busy(1, 30, day(10, 12)).is_none());
     }
 
     #[test]
     fn extensions_and_details_dates() {
         let mut h = History::default();
         h.observe("s", "J", &[review("1", "7", "Confirmed on September 2, 2026. Due on October 6, 2026")], day(9, 3));
+        let who = [("s".to_string(), "7".to_string())];
+        assert_eq!(h.busy(&who, day(9, 4)).too_busy(1, 0, day(9, 4)).unwrap(), "already has 1 open review with you (your limit: 1)");
+        assert_eq!(h.busy(&who, day(12, 4)).open, 0, "not seen for months: no longer counted");
         h.observe("s", "J", &[review("1", "7", "Confirmed on September 2, 2026. Due on October 20, 2026")], day(10, 7));
         h.observe("s", "J", &[review("1", "7", "Received on October 19, 2026")], day(10, 20));
         let r = h.record("s", "7");

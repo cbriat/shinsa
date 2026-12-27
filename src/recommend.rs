@@ -159,6 +159,7 @@ mod tests {
             score: 0,
             reasons: Vec::new(),
             conflict: None,
+            orcid: String::new(),
         }
     }
 

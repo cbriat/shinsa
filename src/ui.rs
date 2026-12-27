@@ -13,7 +13,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Read;
 use std::sync::mpsc;
 use std::path::PathBuf;
@@ -87,6 +87,17 @@ struct PlanItem {
 struct Plan {
     act: Act,
     items: Vec<PlanItem>,
+    /// Extensions and cancellations: the message sent through "Contact the
+    /// reviewer" after each one that worked (extensions: filled in with the
+    /// new due date the site answered).
+    notice: Option<Notice>,
+}
+
+struct Notice {
+    subject: String,
+    message: String,
+    cc: String,
+    opts: ContactOptions,
 }
 
 struct App {
@@ -291,6 +302,9 @@ struct PlanRequest {
     do_not_archive: bool,
     my_eyes_only: bool,
     do_not_copy_me: bool,
+    /// Extensions: tell each reviewer the new deadline (subject and message
+    /// are then the notice's templates).
+    notify: bool,
     attachment_name: String,
     attachment_b64: String,
 }
@@ -956,6 +970,247 @@ impl App {
                "on_here": n.is_on(&site), "pending": n.pending, "no_journal": n.any_on() && n.journals.is_empty()})
     }
 
+    /// Keep the reviews of a paper you reviewed (Settings → Accounts & data).
+    fn keep_inspection(&self, review_id: &str, journal: &str, site: &str, i: &crate::model::Inspection) {
+        if !crate::texts::on() {
+            return;
+        }
+        let a = find_assignment(&self.assignments, review_id, journal, site).ok();
+        let site = a.as_ref().map(|a| if a.site.is_empty() { self.main_site() } else { a.site.clone() }).unwrap_or_else(|| self.main_site());
+        let journal = a.as_ref().map(|a| if a.venue.is_empty() { a.journal.clone() } else { a.venue.clone() }).unwrap_or_default();
+        let (pid, number, title) = a.as_ref().map(|a| (a.submission_id.clone(), a.number.clone(), a.title.clone())).unwrap_or_default();
+        let at = crate::texts::Place { site: &site, journal: &journal, paper_id: &pid, number: &number, title: &title };
+        let mut t = crate::texts::Texts::load();
+        t.inspection(&at, review_id, i);
+        if let Err(e) = t.save() {
+            eprintln!("docket: the reviews could not be kept: {e:#}");
+        }
+    }
+
+    /// "Needs you today" (today.rs): the open list as it is now, then the
+    /// newest stored copy of every other journal's and role's list.
+    fn today_items(&self) -> Result<Value> {
+        let cfg = creds::load_config();
+        let d = &cfg.invite_defaults;
+        let lim = crate::today::Limits { needed: d.needed.max(1) as usize, no_answer_days: if d.no_answer_days > 0 { d.no_answer_days as i64 } else { 7 } };
+        let today = chrono::Local::now().date_naive();
+        let scheduled: Vec<String> = self.store.schedules.iter().filter(|s| s.state == crate::scheduler::State::Active).map(|s| format!("{}|{}|{}", s.site, s.journal, s.paper_id)).collect();
+        let sched_in = |site: &str, journal: &str| -> Vec<String> {
+            let pre = format!("{site}|{journal}|");
+            scheduled.iter().filter_map(|k| k.strip_prefix(&pre).map(String::from)).collect()
+        };
+        let names: HashMap<&str, &str> = SITES.iter().map(|(h, n)| (*h, *n)).collect();
+        let mut out: Vec<Value> = Vec::new();
+        let mut sources: Vec<Value> = Vec::new();
+        let mut mine: Vec<crate::today::Item> = Vec::new();
+        let push = |items: Vec<crate::today::Item>, at: &str, current: bool, out: &mut Vec<Value>| {
+            for i in items {
+                let mut v = json!(i);
+                v["site_name"] = json!(names.get(i.site.as_str()).copied().unwrap_or(i.site.as_str()));
+                v["at"] = json!(at);
+                v["current"] = json!(current);
+                out.push(v);
+            }
+        };
+        let here = self.fold_key();
+        let (site_now, journal_now) = here.split_once(' ').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or_default();
+        let mut done_editor: Vec<String> = Vec::new();
+        let mut mine_seen: Vec<String> = Vec::new();
+        match &self.loaded {
+            Some((_, false, at, _)) if !journal_now.is_empty() => {
+                let items = crate::today::editor(&site_now, &journal_now, &self.papers, &self.reviews, &sched_in(&site_now, &journal_now), &lim, today);
+                push(items, &at.format("%H:%M").to_string(), true, &mut out);
+                sources.push(json!({"site": site_now, "journal": journal_now, "at": at.format("%H:%M").to_string(), "role": "editor", "current": true}));
+                done_editor.push(here.clone());
+            }
+            Some((_, true, at, _)) => {
+                for a in &self.assignments {
+                    mine_seen.push(format!("{}|{}", a.site, a.review_id));
+                }
+                mine.extend(crate::today::mine(&self.assignments, today));
+                sources.push(json!({"site": site_now, "journal": journal_now, "at": at.format("%H:%M").to_string(), "role": "reviewer", "current": true}));
+            }
+            _ => {}
+        }
+        // Stored lists: the newest per journal and role.
+        let mut newest: BTreeMap<(String, String), (&String, &crate::sitecache::StoredList)> = BTreeMap::new();
+        for (k, l) in self.cache.lists() {
+            let parts: Vec<&str> = k.split('|').collect();
+            if parts.len() < 4 {
+                continue;
+            }
+            let id = (parts[0].to_string(), format!("{}|{}", parts[1], parts[3]));
+            if newest.get(&id).is_none_or(|(_, x)| x.at < l.at) {
+                newest.insert(id, (k, l));
+            }
+        }
+        let mut lists: Vec<(&String, &crate::sitecache::StoredList)> = newest.into_values().collect();
+        lists.sort_by(|a, b| b.1.at.cmp(&a.1.at));
+        for (k, l) in lists {
+            let fold = k.split('|').next().unwrap_or("");
+            let (site, journal) = fold.split_once(' ').unwrap_or((fold, ""));
+            let at = crate::sitecache::shown(&l.at);
+            if l.listing.get("mode").and_then(Value::as_str) == Some("editor") {
+                if done_editor.iter().any(|f| f == fold) || journal.is_empty() {
+                    continue;
+                }
+                done_editor.push(fold.to_string());
+                let papers: Vec<Paper> = serde_json::from_value(l.listing.get("papers").cloned().unwrap_or(json!([]))).unwrap_or_default();
+                let reviews: Vec<Review> = serde_json::from_value(l.listing.get("reviews").cloned().unwrap_or(json!([]))).unwrap_or_default();
+                push(crate::today::editor(site, journal, &papers, &reviews, &sched_in(site, journal), &lim, today), &at, false, &mut out);
+                sources.push(json!({"site": site, "journal": journal, "at": at, "role": "editor", "current": false}));
+            } else {
+                let list: Vec<Assignment> = serde_json::from_value(l.listing.get("assignments").cloned().unwrap_or(json!([]))).unwrap_or_default();
+                let fresh: Vec<Assignment> = list.into_iter().map(|mut a| { if a.site.is_empty() { a.site = site.to_string(); } a })
+                    .filter(|a| !mine_seen.contains(&format!("{}|{}", a.site, a.review_id))).collect();
+                if fresh.is_empty() {
+                    continue;
+                }
+                mine_seen.extend(fresh.iter().map(|a| format!("{}|{}", a.site, a.review_id)));
+                mine.extend(crate::today::mine(&fresh, today));
+                sources.push(json!({"site": site, "journal": journal, "at": at, "role": "reviewer", "current": false}));
+            }
+        }
+        push(mine, "", false, &mut out);
+        out.sort_by(|a, b| {
+            let rank = |v: &Value| ["ready", "overdue", "mine", "unanswered", "reviewers"].iter().position(|x| Some(*x) == v["kind"].as_str()).unwrap_or(9);
+            rank(a).cmp(&rank(b)).then(a["since"].as_str().unwrap_or("9").cmp(b["since"].as_str().unwrap_or("9")))
+        });
+        let away = cfg.automation.away.filter(|[f, t]| (*f..=*t).contains(&today)).map(|[_, t]| t);
+        Ok(json!({"items": out, "sources": sources, "away": away, "site": site_now, "journal": journal_now, "stored": self.cache.on()}))
+    }
+
+    /// Search what Docket keeps on this computer (never the sites): papers
+    /// of the stored lists with their abstracts, keywords and reviewers, your
+    /// own reviews, memos, reviewer marks and the activity log. Every word
+    /// must appear.
+    fn search_stored(&self, q: &str) -> Result<Value> {
+        let words: Vec<String> = q.to_lowercase().split_whitespace().map(String::from).collect();
+        if words.is_empty() || words.iter().all(|w| w.chars().count() < 2) {
+            bail!("type at least two letters");
+        }
+        let hit = |hay: &str| { let h = hay.to_lowercase(); words.iter().all(|w| h.contains(w.as_str())) };
+        // A few words of `text` around the first word found in it.
+        let snip = |text: &str| -> String {
+            let low = text.to_lowercase();
+            let Some(at) = words.iter().filter_map(|w| low.find(w.as_str())).min() else { return String::new() };
+            let chars: Vec<(usize, char)> = text.char_indices().collect();
+            let i = chars.iter().position(|(b, _)| *b >= at).unwrap_or(0);
+            let (a, b) = (i.saturating_sub(70), (i + 110).min(chars.len()));
+            let mut out: String = chars[a..b].iter().map(|(_, c)| *c).collect();
+            out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!("{}{out}{}", if a > 0 { "…" } else { "" }, if b < chars.len() { "…" } else { "" })
+        };
+        let names: HashMap<&str, &str> = SITES.iter().map(|(h, n)| (*h, *n)).collect();
+        let site_name = |s: &str| names.get(s).copied().unwrap_or(s).to_string();
+        let here = self.fold_key();
+        let h = crate::history::History::load();
+        let mut out: Vec<Value> = Vec::new();
+        // Papers: the open list first, then the stored ones.
+        let mut seen_papers: Vec<String> = Vec::new();
+        let mut paper_sets: Vec<(String, Vec<Paper>, bool)> = Vec::new();
+        if matches!(self.loaded, Some((_, false, _, _))) {
+            paper_sets.push((here.clone(), self.papers.clone(), true));
+        }
+        for (k, l) in self.cache.lists() {
+            if l.listing.get("mode").and_then(Value::as_str) == Some("editor") {
+                let fold = k.split('|').next().unwrap_or("").to_string();
+                let papers: Vec<Paper> = serde_json::from_value(l.listing.get("papers").cloned().unwrap_or(json!([]))).unwrap_or_default();
+                paper_sets.push((fold, papers, false));
+            }
+        }
+        for (fold, papers, current) in paper_sets {
+            let (site, journal) = fold.split_once(' ').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or_default();
+            for p in papers {
+                let id = format!("{fold}|{}", p.id);
+                if seen_papers.contains(&id) {
+                    continue;
+                }
+                seen_papers.push(id.clone());
+                let abs = self.cache.abstract_of(&id);
+                let reviewers: Vec<String> = {
+                    let pre = format!("{site}|{journal}|");
+                    let mut v: Vec<String> = h.reviews.iter().filter(|(k, x)| k.starts_with(&pre) && (x.paper_id == p.id || x.from_submission == p.id) && !x.name.is_empty()).map(|(_, x)| x.name.clone()).collect();
+                    v.sort();
+                    v.dedup();
+                    v
+                };
+                let fields = [("title", p.title.clone()), ("authors", p.authors.clone()), ("keywords", abs.map(|a| a.keywords.join("; ")).unwrap_or_default()),
+                              ("abstract", abs.map(|a| a.text.clone()).unwrap_or_default()), ("reviewers", reviewers.join("; ")), ("status", p.status.clone())];
+                let all = format!("{} {}", p.number, fields.iter().map(|(_, v)| v.as_str()).collect::<Vec<_>>().join(" "));
+                if !hit(&all) {
+                    continue;
+                }
+                let found = fields.iter().find(|(_, v)| words.iter().any(|w| v.to_lowercase().contains(w.as_str()))).map(|(k, v)| format!("{k}: {}", snip(v))).unwrap_or_default();
+                out.push(json!({"kind": "paper", "site": site, "site_name": site_name(&site), "journal": journal, "paper_id": p.id, "number": p.number, "title": p.title,
+                                "text": found, "current": current}));
+            }
+        }
+        // Your own reviews (reviewer role).
+        let mut mine_seen: Vec<String> = Vec::new();
+        let mut mine_sets: Vec<(String, Vec<Assignment>)> = Vec::new();
+        if matches!(self.loaded, Some((_, true, _, _))) {
+            mine_sets.push((self.main_site(), self.assignments.clone()));
+        }
+        for (k, l) in self.cache.lists() {
+            if l.listing.get("mode").and_then(Value::as_str) == Some("reviewer") {
+                let site = k.split([' ', '|']).next().unwrap_or("").to_string();
+                mine_sets.push((site, serde_json::from_value(l.listing.get("assignments").cloned().unwrap_or(json!([]))).unwrap_or_default()));
+            }
+        }
+        for (site, list) in mine_sets {
+            for a in list {
+                let site = if a.site.is_empty() { site.clone() } else { a.site.clone() };
+                let id = format!("{site}|{}", a.review_id);
+                if mine_seen.contains(&id) || !hit(&format!("{} {} {} {}", a.number, a.title, a.authors, a.venue)) {
+                    continue;
+                }
+                mine_seen.push(id);
+                let journal = if a.venue.is_empty() { a.journal.clone() } else { a.venue.clone() };
+                out.push(json!({"kind": "mine", "site": site, "site_name": site_name(&site), "journal": journal, "review_id": a.review_id, "number": a.number, "title": a.title,
+                                "text": format!("your review: {}", a.status_raw)}));
+            }
+        }
+        // Memos: "site|journal|paper|pin".
+        for (k, m) in &crate::memos::Memos::load().list {
+            let parts: Vec<&str> = k.split('|').collect();
+            if parts.len() != 4 {
+                continue;
+            }
+            let who = h.reviews.iter().find(|(hk, x)| hk.starts_with(&format!("{}|{}|", parts[0], parts[1])) && x.pin == parts[3]).map(|(_, x)| x.name.clone()).unwrap_or_default();
+            if hit(&format!("{} {who} {}", m.text, parts[3])) {
+                out.push(json!({"kind": "memo", "site": parts[0], "site_name": site_name(parts[0]), "journal": parts[1], "paper_id": parts[2], "pin": parts[3], "who": who,
+                                "text": snip(&m.text), "date": m.date, "current": here == format!("{} {}", parts[0], parts[1])}));
+            }
+        }
+        // Reviewer marks.
+        for m in crate::marks::Marks::load().list.values() {
+            if hit(&format!("{} {} {} {}", m.name, m.pin, m.tags.join(" "), m.note)) {
+                out.push(json!({"kind": "mark", "site": m.site, "site_name": site_name(&m.site), "pin": m.pin, "who": m.name, "orcid": m.orcid,
+                                "text": format!("{}{}", m.tags.join(", "), if m.note.is_empty() { String::new() } else { format!(" · {}", snip(&m.note)) }), "date": m.date}));
+            }
+        }
+        // Reviews, letters and messages kept (Settings → Accounts & data).
+        for k in crate::texts::Texts::load().items.values() {
+            if hit(&format!("{} {} {} {} {}", k.number, k.title, k.who, k.label, k.text)) {
+                let found = if words.iter().any(|w| k.text.to_lowercase().contains(w.as_str())) { snip(&k.text) } else { String::new() };
+                out.push(json!({"kind": "text", "site": k.site, "site_name": site_name(&k.site), "journal": k.journal, "paper_id": k.paper_id, "number": k.number,
+                                "title": k.label, "who": k.who, "text": found, "date": k.when, "review_id": k.review_id, "body": k.text,
+                                "current": here == format!("{} {}", k.site, k.journal) && self.papers.iter().any(|p| p.id == k.paper_id)}));
+            }
+        }
+        // What Docket sent by itself.
+        for e in crate::activity::load().iter().rev() {
+            if hit(&format!("{} {} {} {}", e.paper, e.who, e.kind, e.text)) {
+                out.push(json!({"kind": "activity", "site": e.site, "site_name": site_name(&e.site), "journal": e.journal, "number": e.paper, "who": e.who,
+                                "text": format!("{}: {}", e.kind, snip(&e.text)), "date": e.at}));
+            }
+        }
+        let total = out.len();
+        out.truncate(300);
+        Ok(json!({"results": out, "total": total, "stored": self.cache.on(), "texts": crate::texts::on()}))
+    }
+
     /// Everything the settings window shows.
     fn settings(&self) -> Value {
         let cfg = creds::load_config();
@@ -967,6 +1222,8 @@ impl App {
             "open_at_login": creds::open_at_login(), "can_open_at_login": cfg!(windows) || exe.to_string_lossy().contains(".app/Contents/MacOS/"),
             "folder": creds::config_dir(), "notes": self.notes_state(&Notes::load()),
             "keep_site_copy": cfg.keeps_site_copy(), "site_copy_bytes": self.cache.size(),
+            "check_updates": cfg.checks_updates(), "version": env!("CARGO_PKG_VERSION"),
+            "keep_texts": cfg.keep_texts, "texts_bytes": crate::texts::size(),
         })
     }
 
@@ -1256,7 +1513,7 @@ impl App {
             }
             "journal" => {
                 let code = s("code");
-                self.session_mut()?.enter_journal(&code)?;
+                self.session_mut()?.with_relogin(|x| x.enter_journal(&code))?;
                 let site = self.main_site();
                 let mut cfg = creds::load_config();
                 let role = cfg.place_for(&site).role_label;
@@ -1271,7 +1528,7 @@ impl App {
             "role" => {
                 let cmd = s("command");
                 let session = self.session_mut()?;
-                session.enter_role(&cmd)?;
+                session.with_relogin(|x| x.enter_role(&cmd))?;
                 let label = session.role.as_ref().map(|r| r.label.clone());
                 let site = session.site().to_string();
                 let mut cfg = creds::load_config();
@@ -1287,8 +1544,11 @@ impl App {
             }
             "load" => {
                 let include_all = input.get("include_all").and_then(Value::as_bool).unwrap_or(false);
-                let reviewer = self.session.as_ref().context("not logged in")?.role.as_ref().is_some_and(|r| r.kind == RoleKind::Reviewer);
                 let cached = input.get("cached").and_then(Value::as_bool).unwrap_or(false);
+                if !cached {
+                    self.session_mut()?.with_relogin(|x| x.resume())?;
+                }
+                let reviewer = self.session.as_ref().context("not logged in")?.role.as_ref().is_some_and(|r| r.kind == RoleKind::Reviewer);
                 // Another scope of the reviewer list: this site's rows already read serve again.
                 let scope = Scope::parse(&input);
                 let main = self.main_site();
@@ -1369,6 +1629,10 @@ impl App {
                     None => json!({"stored": false}),
                 })
             }
+            "texts_forget" => {
+                crate::texts::forget()?;
+                Ok(self.settings())
+            }
             "site_copy_forget" => {
                 self.cache.forget()?;
                 Ok(self.settings())
@@ -1383,13 +1647,26 @@ impl App {
                 let id = s("review_id");
                 let r = self.reviews.iter().find(|r| r.review_id == id).cloned().with_context(|| format!("unknown review {id}; reload the list"))?;
                 let session = self.session.as_mut().context("not logged in")?;
-                Ok(json!({"review": session.with_relogin(|x| x.review_text(&r))?}))
+                let text = session.with_relogin(|x| x.review_text(&r))?;
+                if crate::texts::on() {
+                    let (site, journal) = self.fold_key().split_once(' ').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or_default();
+                    let p = self.paper(&r.paper_id).ok();
+                    let at = crate::texts::Place { site: &site, journal: &journal, paper_id: &r.paper_id, number: p.as_ref().map_or(&r.paper_id, |p| &p.number), title: p.as_ref().map_or("", |p| &p.title) };
+                    let mut t = crate::texts::Texts::load();
+                    t.review(&at, &r.version, &text);
+                    if let Err(e) = t.save() {
+                        eprintln!("docket: the review could not be kept: {e:#}");
+                    }
+                }
+                Ok(json!({"review": text}))
             }
             "inspect" => {
                 let id = s("review_id");
                 let (journal, site) = find_assignment(&self.assignments, &id, &s("journal"), &s("site")).map(|a| (a.journal, a.site)).unwrap_or_default();
                 let session = self.session_for(&site)?;
-                Ok(json!({"inspection": in_reviewer_journal(session, &journal, |x| x.inspect_reviews(&id))?}))
+                let inspection = in_reviewer_journal(session, &journal, |x| x.inspect_reviews(&id))?;
+                self.keep_inspection(&id, &s("journal"), &s("site"), &inspection);
+                Ok(json!({"inspection": inspection}))
             }
             "fill" => {
                 let id = s("review_id");
@@ -1556,6 +1833,9 @@ impl App {
                     };
                     Ok((mine, inspection))
                 })?;
+                if let (Some(i), Some(b)) = (&inspection, mine.iter().find(|b| b.can_inspect)) {
+                    self.keep_inspection(&b.review_id, &a.journal, &a.site, i);
+                }
                 Ok(json!({"mine": mine, "inspection": inspection}))
             }
             "reveal" => {
@@ -1587,6 +1867,69 @@ impl App {
                 m.set(&place, &s("paper_id"), &s("pin"), &s("text"), &chrono::Local::now().format("%Y-%m-%d").to_string())?;
                 m.save()?;
                 Ok(json!({"memos": m.of(&place)}))
+            }
+            // Reviewer marks (marks.rs): your tags and notes on reviewers.
+            "marks" => {
+                let site = self.session.as_ref().map(|s| s.site().to_string()).unwrap_or_default();
+                Ok(marks_json(&crate::marks::Marks::load(), &site))
+            }
+            "mark_save" => {
+                let current = self.session.as_ref().map(|s| s.site().to_string()).unwrap_or_default();
+                let site = if s("site").is_empty() { current } else { s("site") };
+                let pin = s("pin");
+                // The ORCID, when a Reviewers list read on this site showed it.
+                let orcid = if s("orcid").is_empty() && self.session.as_ref().is_some_and(|x| x.site() == site) {
+                    self.cands.values().flat_map(|(_, all)| all).find(|c| c.pin == pin && !c.orcid.is_empty()).map(|c| c.orcid.clone()).unwrap_or_default()
+                } else {
+                    s("orcid")
+                };
+                let tags: Vec<String> = input.get("tags").and_then(Value::as_array).map(|a| a.iter().filter_map(|t| t.as_str().map(String::from)).collect()).unwrap_or_default();
+                let mut m = crate::marks::Marks::load();
+                m.set(&site, &pin, &s("name"), &orcid, &tags, &s("note"), &chrono::Local::now().format("%Y-%m-%d").to_string())?;
+                // Other PINs with this ORCID, in the lists already read on this site.
+                if let Some(site_now) = self.session.as_ref().map(|x| x.site().to_string()) {
+                    for (_, all) in self.cands.values() {
+                        m.learn(&site_now, all);
+                    }
+                }
+                m.save()?;
+                Ok(marks_json(&m, &self.session.as_ref().map(|s| s.site().to_string()).unwrap_or_default()))
+            }
+            // Possible duplicate PINs (same ORCID or e-mail on one site), from
+            // the Reviewers lists read and stored.
+            "duplicates" => {
+                let marks = crate::marks::Marks::load();
+                let site_now = self.main_site();
+                let mut people: Vec<(String, &Candidate)> = self.cache.people_seen();
+                people.extend(self.cands.values().flat_map(|(_, all)| all.iter().map(|c| (site_now.clone(), c))));
+                people.extend(self.people.values().map(|c| (site_now.clone(), c)));
+                let flat: Vec<(String, String, String, String)> = people.iter().map(|(s, c)| (s.clone(), c.pin.clone(), c.name.clone(), c.email.clone())).collect();
+                let who = |site: &str, pin: &str| people.iter().find(|(s, c)| s == site && c.pin == pin).map(|(_, c)| json!({"name": c.name, "affiliation": c.affiliation}))
+                    .or_else(|| marks.list.get(&crate::marks::key(site, pin)).map(|m| json!({"name": m.name, "affiliation": ""}))).unwrap_or(json!({"name": "", "affiliation": ""}));
+                let names: HashMap<&str, &str> = SITES.iter().map(|(h, n)| (*h, *n)).collect();
+                let list: Vec<Value> = marks.duplicates(&flat).into_iter().map(|(site, a, b, why)| json!({"site": site, "site_name": names.get(site.as_str()).copied().unwrap_or(site.as_str()),
+                    "a": a, "b": b, "a_who": who(&site, &a), "b_who": who(&site, &b), "why": why})).collect();
+                Ok(json!({"list": list}))
+            }
+            "mark_same" => {
+                let same = input.get("same").and_then(Value::as_bool).unwrap_or(false);
+                let mut m = crate::marks::Marks::load();
+                m.set_same(&s("site"), &s("main"), &s("other"), same, &chrono::Local::now().format("%Y-%m-%d").to_string())?;
+                m.save()?;
+                Ok(marks_json(&m, &self.main_site()))
+            }
+            "mark_tags_save" => {
+                let list = input.get("tags").and_then(Value::as_array).context("no tags given")?;
+                let mut tags = Vec::new();
+                for t in list {
+                    let g = |k: &str| t.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                    tags.push((g("old"), crate::marks::Tag { name: g("name"), block: t.get("block").and_then(Value::as_bool).unwrap_or(false), colour: g("colour"),
+                                                                   rank: t.get("rank").and_then(Value::as_i64).map(|x| x.clamp(-1, 1) as i8) }));
+                }
+                let mut m = crate::marks::Marks::load();
+                m.set_tags(&tags)?;
+                m.save()?;
+                Ok(marks_json(&m, &self.session.as_ref().map(|s| s.site().to_string()).unwrap_or_default()))
             }
             "decision_templates" => {
                 let placeholders: Vec<Value> = templates::DECISION_PLACEHOLDERS.iter().map(|(p, d)| json!({"name": p, "about": d})).collect();
@@ -1645,7 +1988,17 @@ impl App {
                             Err(e) => return Err(e),
                         }
                     }
-                    sections.push(json!({"paper_id": key, "number": listed.as_ref().map(|p| p.number.clone()).unwrap_or_else(|| key.clone()), "items": self.archives[&key]}));
+                    let number = listed.as_ref().map(|p| p.number.clone()).unwrap_or_else(|| key.clone());
+                    if crate::texts::on() {
+                        let (site, journal) = self.fold_key().split_once(' ').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or_default();
+                        let at = crate::texts::Place { site: &site, journal: &journal, paper_id: &key, number: &number, title: listed.as_ref().map_or(paper.title.as_str(), |p| p.title.as_str()) };
+                        let mut t = crate::texts::Texts::load();
+                        t.archive(&at, &self.archives[&key]);
+                        if let Err(e) = t.save() {
+                            eprintln!("docket: the archive could not be kept: {e:#}");
+                        }
+                    }
+                    sections.push(json!({"paper_id": key, "number": number, "items": self.archives[&key]}));
                 }
                 Ok(json!({"sections": sections}))
             }
@@ -1691,6 +2044,8 @@ impl App {
                 let paper = self.paper(&s("paper_id"))?;
                 let refresh = input.get("refresh").and_then(Value::as_bool).unwrap_or(false);
                 let key = self.paper_key(&paper.id);
+                // A list new to this run (stored or read now): its ORCIDs are learnt below.
+                let mut fresh_list = !self.cands.contains_key(&paper.id);
                 if !refresh && !self.cands.contains_key(&paper.id) {
                     if let Some(r) = self.cache.reviewers(&key) {
                         self.cands.insert(paper.id.clone(), (r.info.clone(), r.all.clone()));
@@ -1698,6 +2053,7 @@ impl App {
                     }
                 }
                 if refresh || !self.cands.contains_key(&paper.id) {
+                    fresh_list = true;
                     let session = self.session.as_mut().context("not logged in")?;
                     let loaded = session.with_relogin(|x| x.load_candidates(&paper))?;
                     if let Err(e) = self.cache.put_reviewers(&key, &loaded.0, &loaded.1) {
@@ -1707,6 +2063,13 @@ impl App {
                     self.cands_stored.remove(&paper.id);
                 }
                 let stored_at = self.cands_stored.get(&paper.id).cloned();
+                let site = self.session.as_ref().map(|s| s.site().to_string()).unwrap_or_default();
+                // The ORCIDs of the list link the reviewer marks of other sites.
+                let mut marks = crate::marks::Marks::load();
+                if fresh_list && marks.learn(&site, &self.cands[&paper.id].1) {
+                    let _ = marks.save();
+                }
+                let show_blocked = input.get("show_blocked").and_then(Value::as_bool).unwrap_or(false);
                 let (info, all) = &self.cands[&paper.id];
                 let q = s("q").to_lowercase();
                 let words: Vec<&str> = q.split_whitespace().collect();
@@ -1715,20 +2078,43 @@ impl App {
                 let min_pin = s("min_pin").trim().parse::<u64>().ok();
                 // Kinds of title to keep (see model::title_group); none listed: any.
                 let titles: Vec<String> = input.get("titles").and_then(Value::as_array).map(|a| a.iter().filter_map(|t| t.as_str().map(String::from)).collect()).unwrap_or_default();
-                let hit = |c: &&Candidate| {
+                let blocked = |c: &Candidate| marks.of(&site, &c.pin, &c.orcid).is_some_and(|(m, _)| marks.blocking(m).is_some());
+                let matches = |c: &&Candidate| {
                     let hay = format!("{} {} {} {} {}", c.name, c.pin, c.affiliation, c.email, c.keywords).to_lowercase();
                     words.iter().all(|w| hay.contains(w))
                         && min_pin.is_none_or(|m| c.pin.parse::<u64>().is_ok_and(|p| p >= m))
                         && (titles.is_empty() || titles.iter().any(|t| t == crate::model::title_group(&c.title)))
                 };
+                let hit = |c: &&Candidate| matches(c) && (show_blocked || !blocked(c));
                 let limit = input.get("limit").and_then(Value::as_u64).unwrap_or(150) as usize;
-                let shown: Vec<&Candidate> = all.iter().filter(hit).take(limit).collect();
-                let matching = if words.is_empty() && min_pin.is_none() && titles.is_empty() { all.len() } else { all.iter().filter(hit).count() };
-                let site = self.session.as_ref().map(|s| s.site().to_string()).unwrap_or_default();
+                // The ranking, moved up or down by your marks and the timeliness grade.
+                let h = crate::history::History::load();
+                let grades: HashMap<String, String> = h.all_records(&site, &marks).into_iter().filter_map(|(pin, _, r)| r.grade.map(|g| (pin, g))).collect();
+                let mut ranked: Vec<Candidate> = all.iter().filter(hit).cloned().collect();
+                for c in ranked.iter_mut() {
+                    let main = marks.main(&crate::marks::key(&site, &c.pin)).rsplit('|').next().unwrap_or(&c.pin).to_string();
+                    let (delta, why) = rank_adjust(&marks, marks.of(&site, &c.pin, &c.orcid).map(|(m, _)| m), grades.get(&main).map(String::as_str));
+                    c.score = (c.score as i64 + delta).clamp(0, 100) as u32;
+                    c.reasons.extend(why);
+                }
+                ranked.sort_by(|a, b| b.available.cmp(&a.available).then(a.conflict.is_some().cmp(&b.conflict.is_some())).then(b.score.cmp(&a.score)).then(a.name.cmp(&b.name)));
+                let matching = ranked.len();
+                ranked.truncate(limit);
+                let shown = ranked;
+                let hidden = if show_blocked { 0 } else { all.iter().filter(matches).filter(|c| blocked(c)).count() };
                 let pins: Vec<&str> = shown.iter().map(|c| c.pin.as_str()).collect();
-                let track: HashMap<String, String> = crate::history::History::load().records(&site, &pins).into_iter().map(|(k, r)| (k, r.summary)).collect();
+                let track: HashMap<String, String> = h.records(&site, &pins, &marks).into_iter().map(|(k, r)| (k, r.summary)).collect();
+                // How busy each one is with you, on every site, and whether
+                // automatic invitations would pass over them.
+                let lim = creds::load_config().invite_defaults;
+                let today = chrono::Local::now().date_naive();
+                let load: HashMap<&str, Value> = shown.iter().filter_map(|c| {
+                    let l = h.busy(&marks.person(&site, &c.pin, &c.orcid), today);
+                    (l.open > 0 || l.last_requested.is_some()).then(|| (c.pin.as_str(), json!({"open": l.open, "last_requested": l.last_requested, "busy": l.too_busy(lim.max_open, lim.cooldown_days, today)})))
+                }).collect();
                 Ok(json!({"paper": info, "candidates": shown, "total": all.len(), "matching": matching,
-                          "in_list": all.iter().filter(|c| c.in_list).count(), "track": track, "stored_at": stored_at}))
+                          "in_list": all.iter().filter(|c| c.in_list).count(), "track": track, "load": load, "stored_at": stored_at,
+                          "blocked_hidden": hidden, "marks": marks_json(&marks, &site)}))
             }
             // One reviewer's entry: from a Reviewers list already read for a
             // paper, else from a PIN search of the PIN database.
@@ -1752,13 +2138,13 @@ impl App {
                         c
                     }
                 };
-                let track = crate::history::History::load().record(&site, &pin);
+                let track = crate::history::History::load().record_with(&site, &pin, &crate::marks::Marks::load());
                 Ok(json!({"person": person, "track": track}))
             }
             // What Docket has seen of a reviewer's requests (history.rs).
             "track" => {
                 let site = self.session.as_ref().map(|s| s.site().to_string()).unwrap_or_default();
-                Ok(json!({"track": crate::history::History::load().record(&site, &s("pin"))}))
+                Ok(json!({"track": crate::history::History::load().record_with(&site, &s("pin"), &crate::marks::Marks::load())}))
             }
             "pin_search" => {
                 let paper = self.paper(&s("paper_id"))?;
@@ -1939,6 +2325,9 @@ impl App {
                     if a.hours.is_some_and(|[f, t]| f > 23 || t > 24) {
                         bail!("sending hours are from 0 to 24");
                     }
+                    if a.away.is_some_and(|[f, t]| f > t) {
+                        bail!("the last day away comes before the first");
+                    }
                     cfg.automation = a;
                 }
                 if let Some(v) = get("notify") {
@@ -1956,6 +2345,17 @@ impl App {
                 }
                 if let Some(v) = get("table") {
                     cfg.table = serde_json::from_value(v)?;
+                }
+                if let Some(v) = get("keep_texts") {
+                    let on: bool = serde_json::from_value(v)?;
+                    if !on && cfg.keep_texts {
+                        // Turned off: what was kept is deleted.
+                        crate::texts::forget()?;
+                    }
+                    cfg.keep_texts = on;
+                }
+                if let Some(v) = get("check_updates") {
+                    cfg.check_updates = Some(serde_json::from_value(v)?);
                 }
                 if let Some(v) = get("keep_site_copy") {
                     let on: bool = serde_json::from_value(v)?;
@@ -2026,6 +2426,19 @@ impl App {
                 v["report"] = json!(report);
                 Ok(v)
             }
+            "today" => self.today_items(),
+            "search_stored" => self.search_stored(&s("q")),
+            "acknowledgements" => {
+                let year = input.get("year").and_then(Value::as_i64).unwrap_or(0) as i32;
+                Ok(acknowledgements(&crate::history::History::load(), &crate::marks::Marks::load(), year))
+            }
+            "update_status" => {
+                let force = input.get("force").and_then(Value::as_bool).unwrap_or(false);
+                if let Some(tag) = input.get("dismiss").and_then(Value::as_str) {
+                    crate::update::dismiss(tag)?;
+                }
+                Ok(crate::update::status(force))
+            }
             "timeline" => {
                 // What the timeline window needs beyond the papers and reviews
                 // already loaded: the Logs read before, the papers whose Log is
@@ -2058,7 +2471,8 @@ impl App {
                                                                  "first_due": s.first_due, "due": s.due}));
                     }
                 }
-                let reviewers: Vec<Value> = h.all_records(&site).into_iter().map(|(pin, name, r)| json!({"pin": pin, "name": name, "record": r})).collect();
+                let marks = crate::marks::Marks::load();
+                let reviewers: Vec<Value> = h.all_records(&site, &marks).into_iter().map(|(pin, name, r)| json!({"pin": pin, "name": name, "record": r})).collect();
                 Ok(json!({"logs": events, "to_read": to_read, "seen": seen, "reviewers": reviewers, "today": today}))
             }
             "timeline_log" => {
@@ -2462,9 +2876,13 @@ impl App {
             other => bail!("unknown action {other}"),
         };
         let contact = matches!(act, Act::Contact { .. });
-        if contact {
+        let notify = rq.notify && matches!(act, Act::Extend { .. } | Act::ExtendTo { .. } | Act::Cancel);
+        if contact || notify {
             templates::check(&rq.subject)?;
             templates::check(&rq.message)?;
+        }
+        if notify && rq.message.trim().is_empty() {
+            bail!("write the message telling the reviewers about the new deadline");
         }
         let mut items: Vec<PlanItem> = Vec::new();
         for r in reviews {
@@ -2494,6 +2912,20 @@ impl App {
                     Err(e) => skip = Some(format!("{e:#}")),
                 }
             }
+            if notify && skip.is_none() {
+                // The message (extensions: with the expected new date; when sent,
+                // it is filled in again with the date PaperPlaza answers).
+                let mut after = r.clone();
+                after.due = match act {
+                    Act::Extend { days } => r.due.map(|d| d + chrono::Duration::days(days as i64)),
+                    Act::ExtendTo { until } => Some(until),
+                    _ => r.due,
+                };
+                match self.fill_for(&after, &rq.subject, &rq.message) {
+                    Ok((s, m)) => (subject, message) = (s, m),
+                    Err(e) => skip = Some(format!("{}, as the message could not be prepared: {e:#}", if matches!(act, Act::Cancel) { "not canceled" } else { "not extended" })),
+                }
+            }
             items.push(PlanItem { review: r, subject, message, skip, note });
         }
         let id = self.next_plan;
@@ -2505,8 +2937,14 @@ impl App {
                        "pin": i.review.pin, "status": i.review.status_raw, "subject": i.subject, "message": i.message, "skip": i.skip, "note": i.note})
             })
             .collect();
-        self.plans.insert(id, Plan { act, items });
-        Ok(json!({"plan_id": id, "items": preview}))
+        let notice = notify.then(|| Notice {
+            subject: rq.subject.clone(),
+            message: rq.message.clone(),
+            cc: rq.cc.clone(),
+            opts: ContactOptions { do_not_archive: rq.do_not_archive, my_eyes_only: rq.my_eyes_only, do_not_copy_me: rq.do_not_copy_me },
+        });
+        self.plans.insert(id, Plan { act, items, notice });
+        Ok(json!({"plan_id": id, "items": preview, "notify": notify}))
     }
 
     /// Subject and message with the placeholders filled in for review `r`.
@@ -2534,10 +2972,14 @@ impl App {
     fn execute(&mut self, plan_id: u64) -> Result<Value> {
         let plan = self.plans.remove(&plan_id).context("this preview has expired; preview again")?;
         let session = self.session.as_mut().context("not logged in")?;
+        let signature = if plan.notice.is_some() { Templates::load().signature } else { String::new() };
+        let journal = session.journal.as_ref().map(|j| j.name.clone()).unwrap_or_default();
         let mut results = Vec::new();
         let mut touched: Vec<String> = Vec::new();
         for item in &plan.items {
             let r = &item.review;
+            // The new due date, for the notice (None: not known).
+            let mut new_due: Option<chrono::NaiveDate> = None;
             let outcome = if let Some(why) = &item.skip {
                 Err(anyhow!("{why}"))
             } else {
@@ -2546,17 +2988,50 @@ impl App {
                         s.contact_reviewer(r, &item.subject, cc, &item.message, opts, attachment.as_ref().map(|(n, b)| (n.as_str(), b.as_slice())))
                     }),
                     Act::Cancel => session.with_relogin(|s| s.cancel_review(r)),
-                    Act::Extend { days } => session.with_relogin(|s| s.extend_deadline(r, *days)),
+                    Act::Extend { days } => session.with_relogin(|s| s.extend_by(r, *days)).map(|(m, d)| {
+                        new_due = d;
+                        m
+                    }),
                     // A new login is tried only before the first step: later errors are
                     // rewritten (with the steps made), so they are not seen as an expiry.
-                    Act::ExtendTo { until } => session.with_relogin(|s| s.extend_until(r, *until)),
+                    Act::ExtendTo { until } => session.with_relogin(|s| s.extend_until_dated(r, *until)).map(|(m, d)| {
+                        new_due = Some(d);
+                        m
+                    }),
                 }
             };
             if !touched.contains(&r.paper_id) {
                 touched.push(r.paper_id.clone());
             }
+            // Done: tell the reviewer (a new deadline: the date the site answered).
+            let mut warn = false;
+            let canceling = matches!(plan.act, Act::Cancel);
+            let outcome = match (outcome, &plan.notice) {
+                (Ok(m), Some(n)) => {
+                    let due = if canceling { Some(r.due) } else { new_due.map(Some) };
+                    let told = match due {
+                        None => Err(anyhow!("the new due date could not be read from PaperPlaza's answer")),
+                        Some(d) => {
+                            let mut after = r.clone();
+                            after.due = d;
+                            let paper = self.papers.iter().find(|p| p.id == r.paper_id);
+                            let v = templates::values(&after, paper, &journal, self.dates.get(&r.review_id), &signature, chrono::Local::now().date_naive());
+                            let (subject, message) = (templates::fill(&n.subject, &v), templates::fill(&n.message, &v));
+                            session.with_relogin(|s| s.contact_reviewer(r, &subject, &n.cc, &message, &n.opts, None))
+                        }
+                    };
+                    Ok(match told {
+                        Ok(sent) => format!("{m}. Message: {sent}"),
+                        Err(e) => {
+                            warn = true;
+                            format!("{m}. The message about it was NOT sent: {e:#}. Send it with Message… ({}).", if canceling { "the request stays canceled" } else { "do not extend again" })
+                        }
+                    })
+                }
+                (o, _) => o,
+            };
             results.push(match outcome {
-                Ok(m) => json!({"review_id": r.review_id, "reviewer": r.reviewer, "paper_id": r.paper_id, "ok": true, "message": m}),
+                Ok(m) => json!({"review_id": r.review_id, "reviewer": r.reviewer, "paper_id": r.paper_id, "ok": true, "warn": warn, "message": m}),
                 Err(e) => json!({"review_id": r.review_id, "reviewer": r.reviewer, "paper_id": r.paper_id, "ok": false, "message": format!("{e:#}")}),
             });
         }
@@ -2574,6 +3049,77 @@ impl App {
     }
 }
 
+
+/// The reviewer marks for the page: the tags, every mark (by "site|pin"),
+/// and the PINs linked to a mark by their ORCID.
+/// The reviewers who sent a review in `year` (by the date it was
+/// received), by site and journal, with how many and when: for a journal's
+/// thank-you list or a reviewer's proof of review. A PIN you said is the
+/// same person as another counts under that one. Also the years known.
+fn acknowledgements(h: &crate::history::History, marks: &crate::marks::Marks, year: i32) -> Value {
+    use chrono::Datelike;
+    let names: HashMap<&str, &str> = SITES.iter().map(|(h, n)| (*h, *n)).collect();
+    let mut years: Vec<i32> = Vec::new();
+    // (site, journal, main PIN) → (name, dates)
+    let mut by: BTreeMap<(String, String, String), (String, Vec<chrono::NaiveDate>)> = BTreeMap::new();
+    for (k, x) in &h.reviews {
+        let Some(d) = x.state_date.filter(|_| crate::history::is_received(&x.state)) else { continue };
+        if !years.contains(&d.year()) {
+            years.push(d.year());
+        }
+        if d.year() != year || x.pin.is_empty() {
+            continue;
+        }
+        let site = k.split('|').next().unwrap_or("").to_string();
+        let main = marks.main(&crate::marks::key(&site, &x.pin)).rsplit('|').next().unwrap_or(&x.pin).to_string();
+        let e = by.entry((site, x.journal.clone(), main)).or_default();
+        if e.0.is_empty() || !x.name.is_empty() {
+            e.0 = if x.name.is_empty() { e.0.clone() } else { x.name.clone() };
+        }
+        e.1.push(d);
+    }
+    years.sort_unstable_by(|a, b| b.cmp(a));
+    let list: Vec<Value> = by.into_iter().map(|((site, journal, pin), (name, mut dates))| {
+        dates.sort();
+        json!({"site": site, "site_name": names.get(site.as_str()).copied().unwrap_or(site.as_str()), "journal": journal, "pin": pin, "name": name, "count": dates.len(), "dates": dates})
+    }).collect();
+    json!({"year": year, "years": years, "list": list, "signature": Templates::load().signature})
+}
+
+/// Points added to (or taken from) a candidate's score by your marks (12
+/// per tag that moves up or down, at most 20 either way) and the timeliness
+/// grade (A +8, B +4, D -4, E -8), with the reasons.
+fn rank_adjust(marks: &crate::marks::Marks, mark: Option<&crate::marks::Mark>, grade: Option<&str>) -> (i64, Vec<String>) {
+    let mut why = Vec::new();
+    let mut by_tags = 0i64;
+    for t in mark.map(|m| m.tags.as_slice()).unwrap_or_default() {
+        match marks.tags.iter().find(|x| &x.name == t).map(|x| x.ranking()) {
+            Some(1) => { by_tags += 12; why.push(format!("moved up: marked “{t}”")); }
+            Some(-1) => { by_tags -= 12; why.push(format!("moved down: marked “{t}”")); }
+            _ => {}
+        }
+    }
+    let by_grade = match grade { Some("A") => 8, Some("B") => 4, Some("D") => -4, Some("E") => -8, _ => 0 };
+    if by_grade != 0 {
+        why.push(format!("moved {}: timeliness {}", if by_grade > 0 { "up" } else { "down" }, grade.unwrap_or("")));
+    }
+    (by_tags.clamp(-20, 20) + by_grade, why)
+}
+
+fn marks_json(m: &crate::marks::Marks, site: &str) -> Value {
+    let names: HashMap<&str, &str> = crate::papercept::SITES.iter().map(|(h, n)| (*h, *n)).collect();
+    let list: Vec<Value> = m.list.iter().map(|(k, x)| {
+        let mut v = serde_json::to_value(x).unwrap_or_default();
+        v["key"] = json!(k);
+        v["site_name"] = json!(names.get(x.site.as_str()).copied().unwrap_or(x.site.as_str()));
+        v["blocking"] = json!(m.blocking(x));
+        v
+    }).collect();
+    let linked: BTreeMap<&String, &str> = m.linked.iter().filter_map(|(k, o)| m.list.iter().find(|(_, x)| &x.orcid == o).map(|(mk, _)| (k, mk.as_str()))).collect();
+    let tags: Vec<Value> = m.tags.iter().map(|t| json!({"name": t.name, "block": t.block, "colour": t.colour, "rank": t.ranking()})).collect();
+    // The PINs you said are the same person as another ("site|pin" → "site|pin").
+    json!({"tags": tags, "list": list, "linked": linked, "same": m.same, "colours": crate::marks::COLOURS, "site": site})
+}
 
 /// The password saved for a login on another site (tests: the replay's).
 fn saved_password(site: &str, login: &str) -> Option<String> {
@@ -3011,6 +3557,88 @@ mod tests {
         assert!(expect > 0 && list.len() == expect && list.iter().all(|c| ["prof", "dr"].contains(&group(c))));
         assert_eq!(seniors["matching"].as_u64(), Some(expect as u64));
 
+        // Reviewer marks: the list's ORCIDs, a "do not invite" mark hidden in the picker, the ORCID link.
+        let everyone = app.api("candidates", json!({"paper_id": paper, "limit": 100000})).unwrap();
+        let people = everyone["candidates"].as_array().unwrap().clone();
+        let with_orcid: Vec<&Value> = people.iter().filter(|c| !c["orcid"].as_str().unwrap_or("").is_empty()).collect();
+        assert!(!with_orcid.is_empty() && with_orcid.len() < people.len(), "the Request a Review list shows some ORCIDs");
+        assert!(with_orcid.iter().all(|c| crate::marks::orcid(c["orcid"].as_str().unwrap()).is_some()));
+        let (a, b) = (with_orcid[0]["pin"].as_str().unwrap().to_string(), with_orcid[1]["pin"].as_str().unwrap().to_string());
+        let m = app.api("mark_save", json!({"pin": a, "name": "X", "tags": ["Retired"], "note": "n"})).unwrap();
+        let mine = m["list"].as_array().unwrap().iter().find(|x| x["pin"] == a.as_str()).unwrap().clone();
+        assert_eq!(mine["orcid"], with_orcid[0]["orcid"], "the ORCID is taken from the list read");
+        assert_eq!(mine["blocking"], "Retired");
+        assert!(app.api("mark_save", json!({"pin": a, "tags": ["Nope"]})).is_err());
+        let after = app.api("candidates", json!({"paper_id": paper, "limit": 100000})).unwrap();
+        assert_eq!(after["blocked_hidden"], 1);
+        assert!(!after["candidates"].as_array().unwrap().iter().any(|c| c["pin"] == a.as_str()), "hidden in the picker");
+        let shown = app.api("candidates", json!({"paper_id": paper, "limit": 100000, "show_blocked": true})).unwrap();
+        assert!(shown["candidates"].as_array().unwrap().iter().any(|c| c["pin"] == a.as_str()) && shown["blocked_hidden"] == 0);
+        // A mark made on another site with b's ORCID links b here.
+        let m = app.api("mark_save", json!({"site": "other.example", "pin": "1", "orcid": with_orcid[1]["orcid"], "tags": ["Too slow"]})).unwrap();
+        let site = app.session.as_ref().unwrap().site().to_string();
+        assert_eq!(m["linked"][format!("{site}|{b}")], "other.example|1", "{}", m["linked"]);
+        let m = app.api("mark_tags_save", json!({"tags": [{"old": "Retired", "name": "Emeritus", "block": true, "colour": "grey"}, {"old": "Too slow", "name": "Too slow", "block": false, "colour": "orange"}]})).unwrap();
+        assert_eq!(m["list"].as_array().unwrap().iter().find(|x| x["pin"] == a.as_str()).unwrap()["tags"], json!(["Emeritus"]));
+        app.api("mark_save", json!({"pin": a, "tags": []})).unwrap();
+        let m = app.api("mark_save", json!({"site": "other.example", "pin": "1", "tags": []})).unwrap();
+        assert!(m["list"].as_array().unwrap().is_empty());
+
+        // Ranking: a tag that ranks lower (Too slow, the tags were changed above) takes 12 points and says why.
+        let c0 = people.iter().find(|c| c["score"].as_u64().unwrap() >= 12).expect("a candidate at 12 or more").clone();
+        let p0 = c0["pin"].as_str().unwrap().to_string();
+        app.api("mark_save", json!({"pin": p0, "tags": ["Too slow"]})).unwrap();
+        let up = app.api("candidates", json!({"paper_id": paper, "limit": 100000})).unwrap();
+        let c1 = up["candidates"].as_array().unwrap().iter().find(|c| c["pin"] == p0.as_str()).unwrap().clone();
+        assert!(c1["score"].as_i64().unwrap() == c0["score"].as_i64().unwrap() - 12 && c1["reasons"].as_array().unwrap().iter().any(|r| r == "moved down: marked “Too slow”"), "{c1}");
+        app.api("mark_save", json!({"pin": p0, "tags": []})).unwrap();
+        // Load: a limit of one open review flags anyone with an open request seen.
+        assert!(up["load"].is_object());
+        app.api("settings_save", json!({"invite_defaults": {"needed": 2, "at_once": 3, "no_answer_days": 7, "max_open": 1, "cooldown_days": 0}})).unwrap();
+        let busy = app.api("candidates", json!({"paper_id": paper, "limit": 100000})).unwrap();
+        for (pin, l) in busy["load"].as_object().unwrap() {
+            assert_eq!(l["busy"].is_string(), l["open"].as_u64().unwrap() >= 1, "{pin}: {l}");
+        }
+        app.api("settings_save", json!({"invite_defaults": {"needed": 2, "at_once": 3, "no_answer_days": 7}})).unwrap();
+        // Duplicates: listed with both PINs; a PIN cannot be the same as itself.
+        let d = app.api("duplicates", json!({})).unwrap();
+        assert!(d["list"].as_array().unwrap().iter().all(|x| x["a"] != x["b"]));
+        assert!(app.api("mark_same", json!({"site": site, "main": a, "other": a, "same": true})).is_err());
+        app.api("mark_same", json!({"site": site, "main": a, "other": b, "same": true})).unwrap();
+        let m = app.api("marks", json!({})).unwrap();
+        assert_eq!(m["same"][format!("{site}|{b}")], format!("{site}|{a}"));
+        app.api("mark_same", json!({"site": site, "main": a, "other": b, "same": false})).unwrap();
+        assert!(app.api("marks", json!({})).unwrap()["same"].as_object().unwrap().is_empty());
+
+        // Needs you today: from the open list; search and acknowledgements from what is kept.
+        let t = app.api("today", json!({})).unwrap();
+        assert!(t["sources"].as_array().unwrap().iter().any(|s| s["current"] == true && s["role"] == "editor"), "{}", t["sources"]);
+        assert!(t["items"].as_array().unwrap().iter().all(|i| ["ready", "overdue", "mine", "unanswered", "reviewers"].contains(&i["kind"].as_str().unwrap())));
+        let number = app.papers[0].number.clone();
+        let found = app.api("search_stored", json!({"q": number})).unwrap();
+        assert!(found["results"].as_array().unwrap().iter().any(|r| r["kind"] == "paper" && r["number"] == number.as_str()), "{found}");
+        assert!(app.api("search_stored", json!({"q": "x"})).is_err(), "two letters at least");
+        // Reviews kept for searching: only once turned on; turning it off deletes them.
+        let received = x("paper.received_review.id");
+        app.api("review_text", json!({"review_id": received})).unwrap();
+        assert_eq!(app.api("settings", json!({})).unwrap()["texts_bytes"], 0, "off at first: nothing kept");
+        app.api("settings_save", json!({"keep_texts": true})).unwrap();
+        let rt = app.api("review_text", json!({"review_id": received})).unwrap();
+        let word = rt["review"]["answers"].as_array().unwrap().iter().flat_map(|a| a["answer"].as_str().unwrap().split_whitespace().map(String::from).collect::<Vec<_>>())
+            .find(|w| w.len() >= 8 && w.chars().all(char::is_alphabetic)).expect("a long word in the review");
+        let found = app.api("search_stored", json!({"q": word})).unwrap();
+        assert!(found["texts"] == true && found["results"].as_array().unwrap().iter().any(|r| r["kind"] == "text" && r["review_id"] == received.as_str()));
+        assert!(app.api("settings", json!({})).unwrap()["texts_bytes"].as_u64().unwrap() > 0);
+        app.api("settings_save", json!({"keep_texts": false})).unwrap();
+        assert_eq!(app.api("settings", json!({})).unwrap()["texts_bytes"], 0, "turned off: deleted");
+        assert!(!app.api("search_stored", json!({"q": word})).unwrap()["results"].as_array().unwrap().iter().any(|r| r["kind"] == "text"));
+        let ack = app.api("acknowledgements", json!({"year": 0})).unwrap();
+        if let Some(y) = ack["years"].as_array().unwrap().first() {
+            let ack = app.api("acknowledgements", json!({"year": y})).unwrap();
+            assert!(ack["list"].as_array().unwrap().iter().all(|r| r["count"].as_u64().unwrap() >= 1));
+            assert!(!ack["list"].as_array().unwrap().is_empty());
+        }
+
         let (canceled, received, open) = (x("paper.canceled_review.id"), x("paper.received_review.id"), x("paper.open_review"));
         let plan = app
             .api("plan", json!({"action": "contact", "review_ids": [canceled], "subject": "IEEE-TAC {paper}: your review",
@@ -3045,11 +3673,70 @@ mod tests {
         let done = app.api("execute", json!({"plan_id": plan["plan_id"]})).unwrap();
         assert_eq!(done["results"][0]["ok"], false);
         assert_eq!(done["results"][1]["ok"], false, "replay serves the wrong details page, so the safety check must refuse");
+        // With the message ticked: it is previewed, and a cancellation that fails sends nothing.
+        let plan = app.api("plan", json!({"action": "cancel", "review_ids": [canceled, open], "notify": true,
+                                          "subject": "%journal %paper: review no longer needed", "message": "Dear %reviewerfirstname, no longer needed."})).unwrap();
+        assert!(plan["items"][0]["skip"].as_str().unwrap().contains("Canceled"));
+        assert!(plan["items"][1]["message"].as_str().unwrap().ends_with(", no longer needed."), "{}", plan["items"][1]);
+        assert!(app.api("plan", json!({"action": "cancel", "review_ids": [open], "notify": true, "message": ""})).is_err(), "an empty message is refused");
+        let before = seen.lock().unwrap().len();
+        let done = app.api("execute", json!({"plan_id": plan["plan_id"]})).unwrap();
+        assert_eq!(done["results"][1]["ok"], false);
+        assert!(!seen.lock().unwrap()[before..].iter().any(|x| x.path.ends_with("contactreviewer.pl") && String::from_utf8_lossy(&x.body).contains("SendMessage")));
 
         let plan = app.api("plan", json!({"action": "extend", "days": 14, "review_ids": [open]})).unwrap();
         let done = app.api("execute", json!({"plan_id": plan["plan_id"]})).unwrap();
         assert_eq!(done["results"][0]["message"], "New due date: October 13, 2026");
         assert!(app.api("plan", json!({"action": "extend", "days": 5, "review_ids": [open]})).is_err());
+        // Telling the reviewer: the preview has the expected date, the message the one the site answered.
+        let notice = |days: u32, message: &str| json!({"action": "extend", "days": days, "review_ids": [open], "notify": true,
+                                                       "subject": "%journal %paper: new deadline", "message": message});
+        assert!(app.api("plan", notice(14, " ")).is_err(), "an empty message is refused");
+        assert!(app.api("plan", notice(14, "Now due %dedline")).is_err(), "typos are refused");
+        let due = app.reviews.iter().find(|r| r.review_id == open).and_then(|r| r.due).unwrap();
+        let plan = app.api("plan", notice(3, "Dear %reviewerfirstname, now due %deadline.")).unwrap();
+        let expect = (due + chrono::Duration::days(3)).format("%B %-d, %Y").to_string();
+        assert!(plan["items"][0]["message"].as_str().unwrap().ends_with(&format!("now due {expect}.")), "{}", plan["items"][0]);
+        assert_eq!(plan["notify"], true);
+        let before = seen.lock().unwrap().len();
+        let done = app.api("execute", json!({"plan_id": plan["plan_id"]})).unwrap();
+        let (r, m) = (&done["results"][0], done["results"][0]["message"].as_str().unwrap());
+        assert_eq!(r["ok"], true, "{r}");
+        assert!(m.starts_with("New due date: October 13, 2026. "), "{m}");
+        let log = seen.lock().unwrap();
+        let sent: Vec<String> = log[before..].iter().filter(|x| x.path.ends_with("contactreviewer.pl")).map(|x| String::from_utf8_lossy(&x.body).into_owned()).collect();
+        if r["warn"] == true {
+            // The replay may serve another review's details: then nothing is sent and the result says so.
+            assert!(m.contains("NOT sent") && !sent.iter().any(|b| b.contains("SendMessage")), "{m}");
+        } else {
+            assert!(sent.iter().any(|b| b.contains("SendMessage") && b.contains("October 13, 2026")), "the message has the site's date");
+        }
+        drop(log);
+        // The sending itself, on the review whose details page the replay serves
+        // (the canceled one, taken as open here; the replay extends any review).
+        let (state, due_open) = app.reviews.iter().find(|r| r.review_id == open).map(|r| (r.state.clone(), r.due)).unwrap();
+        let saved = app.reviews.iter().find(|r| r.review_id == canceled).cloned().unwrap();
+        let c = app.reviews.iter_mut().find(|r| r.review_id == canceled).unwrap();
+        (c.state, c.due) = (state, due_open);
+        let plan = app.api("plan", json!({"action": "extend", "days": 3, "review_ids": [canceled], "notify": true, "do_not_copy_me": true,
+                                          "subject": "%journal %paper: new deadline", "message": "Dear %reviewerfirstname, now due %deadline."})).unwrap();
+        assert!(plan["items"][0]["skip"].is_null(), "{}", plan["items"][0]);
+        let before = seen.lock().unwrap().len();
+        let done = app.api("execute", json!({"plan_id": plan["plan_id"]})).unwrap();
+        let r = &done["results"][0];
+        assert!(r["ok"] == true && r["warn"] == false, "{r}");
+        let log = seen.lock().unwrap();
+        let body = log[before..].iter().rev().find(|x| x.path.ends_with("contactreviewer.pl")).map(|x| String::from_utf8_lossy(&x.body).into_owned()).unwrap();
+        assert!(body.contains("SendMessage") && body.contains("now due October 13, 2026."), "the message has the site's date");
+        drop(log);
+        if let Some(c) = app.reviews.iter_mut().find(|r| r.review_id == canceled) {
+            *c = saved;
+        }
+        // Without "notify", nothing is sent.
+        let before = seen.lock().unwrap().len();
+        let plan = app.api("plan", json!({"action": "extend", "days": 3, "review_ids": [open], "message": "x"})).unwrap();
+        app.api("execute", json!({"plan_id": plan["plan_id"]})).unwrap();
+        assert!(!seen.lock().unwrap()[before..].iter().any(|x| x.path.ends_with("contactreviewer.pl")));
         // Until a date: the replay always answers the same date, so the steps must stop.
         let due = app.reviews.iter().find(|r| r.review_id == open).and_then(|r| r.due).unwrap();
         let until = (due + chrono::Duration::days(18)).format("%Y-%m-%d").to_string();

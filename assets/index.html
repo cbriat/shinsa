@@ -225,6 +225,11 @@ code { background: var(--chip); padding: 0 4px; border-radius: 4px; }
 #menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 #menu .mmemo { color: var(--muted); font-size: 12.5px; padding: 6px 10px 4px; max-width: 340px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .memo { color: var(--muted); cursor: help; }
+/* Reviewer marks (your tags on reviewers). */
+.mtag { display: inline-block; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 8px; cursor: help; white-space: nowrap; vertical-align: 1px;
+  border: 1px solid color-mix(in srgb, var(--mc) 55%, transparent); background: color-mix(in srgb, var(--mc) 16%, transparent); color: var(--text); }
+.c-red { --mc: #d92d20; } .c-orange { --mc: #f79009; } .c-yellow { --mc: #eaaa08; } .c-green { --mc: #12b76a; }
+.c-blue { --mc: #2e90fa; } .c-purple { --mc: #7a5af8; } .c-grey { --mc: #98a2b3; }
 tr.paper, tr.review, table.asg tbody tr { cursor: context-menu; }
 dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 12px 0; }
 dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
@@ -238,6 +243,7 @@ body.sub #dlg::backdrop { background: var(--bg); }
 body.sub .dlg-body { flex: 1; max-height: none; }
 body.sub #aQueue, body.sub #aCands { max-height: calc(100vh - 430px); min-height: 220px; }
 #ask { width: min(460px, 90vw); }
+#mkDlg { width: min(560px, 92vw); }
 .files button { margin: 6px 8px 0 0; }
 </style>
 </head>
@@ -250,10 +256,13 @@ body.sub #aQueue, body.sub #aCands { max-height: calc(100vh - 430px); min-height
   <select id="hdrJournal" class="hidden" title="Journal"></select>
   <select id="hdrRole" class="hidden" title="Role"></select>
   <button id="btnReload" class="hidden" title="Read the list again from the site (⌘R)">Refresh</button>
+  <button id="btnToday" class="hidden" title="What needs you in every journal (⇧⌘T)">Today</button>
+  <button id="btnSearch" class="hidden" title="Search what Docket keeps on this computer (⇧⌘F)">Search</button>
   <button id="btnCal" title="Calendar (⇧⌘K)">Calendar</button>
   <button id="btnSettings" title="Settings">Settings</button>
   <button id="btnLogout" class="hidden" title="Log out of every site">Disconnect</button>
 </header>
+<div id="updBanner" class="note small hidden" style="margin:6px 16px 0"></div>
 
 <main>
   <section id="vLogin" class="card login hidden" style="max-width:640px">
@@ -316,6 +325,7 @@ body.sub #aQueue, body.sub #aCands { max-height: calc(100vh - 430px); min-height
 
 <dialog id="ask"><div class="dlg-body" id="askMsg" style="padding-top:18px; white-space:pre-wrap"></div><div class="dlg-foot"><button id="askNo">Cancel</button><button id="askAlt" class="hidden"></button><button class="primary" id="askYes">OK</button></div></dialog>
 <dialog id="dlg"><div class="dlg-head" id="dlgHead"></div><div class="dlg-body" id="dlgBody"></div><div class="dlg-foot" id="dlgFoot"></div></dialog>
+<dialog id="mkDlg"><div class="dlg-head" id="mkHead"></div><div class="dlg-body" id="mkBody"></div><div class="dlg-foot" id="mkFoot"></div></dialog>
 <div id="menu" class="hidden"></div>
 <dialog id="busy"><div class="spin"></div><div><div id="busyMsg">Working…</div>
   <div class="small muted" style="margin-top:6px">Still working: <span id="busyTime">0 s</span>. Please wait; the window cannot be closed until this is finished.</div>
@@ -328,6 +338,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":
 let S = {}; let papers = []; let reviews = []; const selected = new Set();
 // Your private memos on reviews of the open journal, by "paper|pin" (kept on this computer only).
 let memos = {};
+// Reviewer marks (marks.rs): { tags, list, linked: "site|pin" → mark key, colours, site }.
+let marks = { tags: [], list: [], linked: {}, colours: [], site: "" };
 let mode = ""; let assignments = []; let schedules = [];
 // Automation state for the menus: paused, site notes on, notes waiting for approval.
 let autoStatus = { paused: false, pending: 0, notes_on: false };
@@ -445,12 +457,14 @@ function tell(event, data = null) { if (NATIVE) native({ cmd: "broadcast", event
 window.docketEvent = (event, data) => {
   if (event === "reviews") { reviews = data; if (!VIEW) { render(); loadAutoStatus(); } if (calRedraw) calRedraw(); }
   if (event === "memos") { memos = data || {}; if (!VIEW) render(); }
+  if (event === "marks") { marks = data || marks; if (!VIEW) render(); if (window.onMarks) window.onMarks(); }
   if (event === "unselect") { for (const id of data) selected.delete(id); if (!VIEW) render(); }
   if (event === "schedules") loadSchedules().then(() => { if (!VIEW) render(); });
   if (event === "reload" && !VIEW && S.role) load();
   if (event === "paper-closed" && !VIEW && mode === "editor") refreshPaper(data, true);
   if (event === "busy-close") { $("busyNoClose").textContent = "Wait until this is finished before closing the window."; $("busyNoClose").classList.remove("hidden"); }
   if (event === "menu") menuCommand(data.action, data.arg);
+  if (event === "open-place" && !VIEW) openPlace(data);
   // The window's close button, with unsaved changes (see the "guard" message).
   if (event === "close-request" && window.onCloseRequest) window.onCloseRequest();
   if (event === "settings") api("state").then((x) => {
@@ -505,6 +519,8 @@ function renderHeader() {
   $("ctx").textContent = S.logged_in ? (VIEW ? `${site ? site.name : S.site} · ${S.login_id}` : S.login_id) : "";
   $("viewerBadge").classList.toggle("hidden", !(S.logged_in && S.viewer));
   $("btnLogout").classList.toggle("hidden", !S.logged_in);
+  $("btnToday").classList.toggle("hidden", !S.logged_in);
+  $("btnSearch").classList.toggle("hidden", !S.logged_in);
   $("btnReload").classList.toggle("hidden", !S.role);
   $("hdrSite").classList.toggle("hidden", !S.logged_in);
   if (S.logged_in) {
@@ -636,6 +652,8 @@ async function boot() {
   S = await api("state");
   renderHeader();
   setInterval(() => { if (S.logged_in) loadAutoStatus(); }, 60000);
+  checkUpdate();
+  setInterval(checkUpdate, 6 * 3600 * 1000);
   if (!S.logged_in && S.auto_login && (S.sites || []).some((x) => x.used && x.has_saved_password)) {
     // Settings → Accounts: connect by itself with the passwords saved in the Keychain.
     try {
@@ -816,6 +834,7 @@ async function load(fromCache, refresh) {
     applyListing(j);
     await loadSchedules();
     await loadMemos();
+    await loadMarks();
     for (const id of [...selected]) if (!reviews.some((r) => r.review_id === id)) selected.delete(id);
     showWarnings(j.warnings);
     showSites(j);
@@ -984,7 +1003,7 @@ function queuedRow(x) {
     : `<span class="badge s-queued">Queued (${ordinal(x.pos)})</span>${x.sched.state === "paused" ? ` <span class="muted small">automatic invitations paused</span>` : ""}`;
   return `<tr class="review queued ${qSelected.has(k) ? "selected" : ""}" data-queued="${esc(k)}">
     <td></td><td><input type="checkbox" data-qsel="${esc(k)}" ${qSelected.has(k) ? "checked" : ""}></td>
-    <td>${esc(x.reviewer)} <span class="muted small">(${esc(x.pin)})</span>${memoMark(x)}</td>
+    <td>${esc(x.reviewer)} <span class="muted small">(${esc(x.pin)})</span>${memoMark(x)}${markChips(markOfRow(x))}</td>
     <td class="muted">—</td><td>${status}</td><td></td><td></td></tr>`;
 }
 
@@ -1056,7 +1075,7 @@ function render() {
         const old = !isCurrentRound(r, p);
         h += `<tr class="review ${selected.has(r.review_id) ? "selected" : ""} ${old ? "old" : ""}" data-id="${esc(r.review_id)}">
           <td></td><td><input type="checkbox" data-review="${esc(r.review_id)}" ${selected.has(r.review_id) ? "checked" : ""}></td>
-          <td>${esc(r.reviewer)} <span class="muted small">(${esc(r.pin)})</span>${memoMark(r)}</td>
+          <td>${esc(r.reviewer)} <span class="muted small">(${esc(r.pin)})</span>${memoMark(r)}${markChips(markOfRow(r))}</td>
           <td class="muted">${esc(r.review_id)}</td>
           <td><span class="badge s-${esc(st)}">${esc(r.state)}</span> <span class="muted small nowrap">${fmt(r.state_date)}${sentNote(r)}${r.thanked ? " · thanked" : ""}${unansweredNote(r, p)}</span></td>
           <td class="nowrap ${r.overdue ? "overdue" : ""}">${fmt(r.due)}</td>
@@ -1195,6 +1214,8 @@ function inviteQueued(keys) {
   };
 }
 $("btnCal").onclick = () => calendarWindow();
+$("btnToday").onclick = () => todayWindow();
+$("btnSearch").onclick = () => searchWindow();
 $("btnTimeline").onclick = () => timelineWindow();
 
 function updateBar() {
@@ -1212,6 +1233,11 @@ function updateBar() {
   $("selCount").textContent = `${parts.join(" and ")} selected`;
   syncMenus();
 }
+
+// A CSV file (rows of cells) saved to Downloads by Docket itself, in the
+// app and in a browser alike.
+const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+const saveCsv = (name, rows) => api("save_download", { name, text: "\ufeff" + rows.map((r) => r.map(csvCell).join(",")).join("\n") });
 
 $("btnCsv").onclick = () => {
   const reviewer = mode === "reviewer";
@@ -1422,7 +1448,60 @@ function extSteps(days) {
   return out.sort((a, b) => b - a);
 }
 
-function extendForm() {
+// A message to each reviewer after an action on their review (a new
+// deadline, a cancellation), sent through Contact the reviewer. `p`: the
+// prefix of the fields' ids; `note`: { on, template, subject, cc, message, … }.
+function noteStart(name) {
+  const md = prefs().message_defaults || {};
+  const t = tpl.list.find((x) => x.name === name) || (tpl.defaults || []).find((x) => x.name === name) || { name: "", subject: "", body: "" };
+  return { on: false, template: tpl.list.some((x) => x.name === t.name) ? t.name : "", subject: t.subject, message: t.body, cc: md.cc || "",
+    do_not_archive: !!md.do_not_archive, my_eyes_only: !!md.my_eyes_only, do_not_copy_me: !md.copy_me };
+}
+function noteHtml(p, note, label, about) {
+  return `<div style="margin-top:12px"><label class="inline"><input type="checkbox" id="${p}Tell" ${note.on ? "checked" : ""}> <strong>${esc(label)}</strong></label></div>
+    <div id="${p}Note" class="${note.on ? "" : "hidden"}">
+      <div class="note small">${about}</div>
+      <div class="row"><label class="inline" style="margin:0">Template
+        <select id="${p}Tpl" style="width:auto"><option value="">— none —</option>${tpl.list.map((t) => `<option ${t.name === note.template ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></label>
+        <button class="link small" id="${p}TplEdit">Edit templates…</button></div>
+      <label for="${p}Subject">Subject</label><input id="${p}Subject" type="text" placeholder="Empty: PaperPlaza's default" value="${esc(note.subject)}">
+      <label for="${p}Cc">Cc <span class="muted small">(comma-separated e-mail addresses)</span></label><input id="${p}Cc" type="text" value="${esc(note.cc)}">
+      <label for="${p}Msg">Message</label><textarea id="${p}Msg" style="min-height:180px">${esc(note.message)}</textarea>
+      <details style="margin-top:6px"><summary class="small">Placeholders (click one to insert it)</summary><div style="margin-top:6px; line-height:2">${chips(p)}</div></details>
+      <div><label class="inline"><input type="checkbox" id="${p}NoArch" ${note.do_not_archive ? "checked" : ""}> Do not archive</label>
+      <label class="inline"><input type="checkbox" id="${p}Eyes" ${note.my_eyes_only ? "checked" : ""}> Archive for my eyes only</label>
+      <label class="inline"><input type="checkbox" id="${p}NoCopy" ${note.do_not_copy_me ? "checked" : ""}> Do not send me a copy</label></div>
+    </div>`;
+}
+// The note as typed (null when the form is gone).
+function noteRead(p) {
+  if (!$(p + "Msg")) return null;
+  return { on: $(p + "Tell").checked, template: $(p + "Tpl").value, subject: $(p + "Subject").value, cc: $(p + "Cc").value, message: $(p + "Msg").value,
+    do_not_archive: $(p + "NoArch").checked, my_eyes_only: $(p + "Eyes").checked, do_not_copy_me: $(p + "NoCopy").checked };
+}
+// `keep()` saves what was typed before leaving for the templates; `back()` reopens the form.
+function noteWire(p, keep, back) {
+  $(p + "Tell").onchange = () => $(p + "Note").classList.toggle("hidden", !$(p + "Tell").checked);
+  $(p + "Tpl").onchange = () => { const t = tpl.list.find((x) => x.name === $(p + "Tpl").value); if (t) { $(p + "Subject").value = t.subject; $(p + "Msg").value = t.body; } };
+  $(p + "TplEdit").onclick = () => { keep(); templatesForm(back); };
+  wireChips([p + "Subject", p + "Msg"]);
+}
+// The request's fields for a note that is on (none when off).
+function noteReq(note) {
+  if (!note.on) return {};
+  const { on, template, ...rest } = note;
+  return { ...rest, notify: true };
+}
+
+// The message telling the reviewers about their new deadline (kept while Docket runs).
+let xNote = null;
+const EXT_TPL = "Deadline extended";
+// `keep`: coming back from the preview or the templates, with the message as it was.
+async function extendForm(keep) {
+  try { await loadTemplates(); } catch (e) { say(e.message); return; }
+  const md = prefs().message_defaults || {};
+  if (!xNote) xNote = noteStart(EXT_TPL);
+  if (keep !== true) xNote.on = !!md.tell_extension;
   const n = selected.size;
   const dues = [...new Set(selectedList().filter(isOpen).map((r) => r.due).filter(Boolean))].sort();
   const due = dues.length === 1 ? dues[0] : "";
@@ -1440,8 +1519,12 @@ function extendForm() {
       : dues.length > 1 ? `The selected reviews are due between ${esc(shortDate(dues[0]))} and ${esc(shortDate(dues[dues.length - 1]))}.` : ""}
       PaperPlaza offers extensions of 1, 3, 7, 10, 14, 21 or 28 days; for another date Docket makes several in a row, as you would on the site.</div>
     </div><div><div id="xCal"></div></div></div>
+    ${noteHtml("x", xNote, "Tell the reviewers about the new deadline", `After each extension that works, Docket sends this message through PaperPlaza's <em>Contact the reviewer</em>, as with <em>Message…</em>.
+      <code>%deadline</code> is the new due date PaperPlaza answers. If an extension fails, no message is sent.`)}
     <div class="err" id="dErr"></div>`,
     `<button id="dClose">Close</button><button class="primary" id="dNext">Preview</button>`);
+  const keepNote = () => { xNote = noteRead("x") || xNote; };
+  noteWire("x", keepNote, () => extendForm(true));
   const mode = () => document.querySelector("input[name=xMode]:checked").value;
   const pickMode = (m) => { document.querySelector(`input[name=xMode][value=${m}]`).checked = true; how(); };
   function how() {
@@ -1461,18 +1544,47 @@ function extendForm() {
   $("xDays").onchange = () => pickMode("by");
   for (const r of document.querySelectorAll("input[name=xMode]")) r.onchange = how;
   how();
-  $("dClose").onclick = () => dlg.close();
+  $("dClose").onclick = () => { keepNote(); dlg.close(); };
   $("dNext").onclick = () => {
     if (mode() === "until" && !$("xUntil").value) { $("dErr").textContent = "Click the new due date on the calendar."; return; }
+    keepNote();
+    if (xNote.on && !xNote.message.trim()) { $("dErr").textContent = "Write the message telling the reviewers, or untick it."; return; }
     const req = mode() === "until" ? { action: "extend", until: $("xUntil").value } : { action: "extend", days: Number($("xDays").value) };
-    preview(req, (k) => `Extend ${k} deadline${k === 1 ? "" : "s"}`, "primary", extendForm);
+    const on = xNote.on;
+    Object.assign(req, noteReq(xNote));
+    preview(req, (k) => `Extend ${k} deadline${k === 1 ? "" : "s"}${on ? " and tell the reviewer" + (k === 1 ? "" : "s") : ""}`, "primary", () => extendForm(true),
+      on ? `<div class="note small">After each extension that works, the message below is sent through PaperPlaza's <em>Contact the reviewer</em>.
+        Here it shows the expected new date; the message sent has the date PaperPlaza answers.</div>` : "");
   };
 }
 
-function cancelForm() {
-  preview({ action: "cancel" }, (n) => `Cancel ${n} review request${n === 1 ? "" : "s"}`, "danger", null,
-    `<div class="note small">Each request is canceled on PaperPlaza as with <em>Cancel or uncancel the review request</em>, and the tool then checks the status changed.
-    <strong>No cancellation notice is e-mailed</strong> (that step is not supported yet). If you want to tell the reviewers, select them afterwards and use <em>Message…</em>.</div>`);
+// The message telling the reviewers their request is canceled: unticked
+// each time the window opens (`keep`: back from the preview or the templates).
+let cNote = null;
+const CANCEL_TPL = "Review no longer needed";
+async function cancelForm(keep) {
+  try { await loadTemplates(); } catch (e) { say(e.message); return; }
+  if (!cNote) cNote = noteStart(CANCEL_TPL);
+  if (keep !== true) cNote.on = false;
+  const n = selected.size;
+  openDialog(`Cancel ${n} review request${n === 1 ? "" : "s"}`, `
+    <div class="note small">Each request is canceled on PaperPlaza as with <em>Cancel or uncancel the review request</em>, and Docket then checks that the status changed.
+      Received and already canceled reviews are skipped. Without the box below, nothing is e-mailed to the reviewers.</div>
+    ${noteHtml("c", cNote, "E-mail the reviewers that the request is canceled", `After each cancellation that works, Docket sends this message through PaperPlaza's <em>Contact the reviewer</em>, as with <em>Message…</em>.
+      If a cancellation fails, no message is sent. (PaperPlaza's own <em>Send review cancellation notice</em> is not used.)`)}
+    <div class="err" id="dErr"></div>`,
+    `<button id="dClose">Close</button><button class="danger" id="dNext">Preview</button>`);
+  const keepNote = () => { cNote = noteRead("c") || cNote; };
+  noteWire("c", keepNote, () => cancelForm(true));
+  $("dClose").onclick = () => { keepNote(); dlg.close(); };
+  $("dNext").onclick = () => {
+    keepNote();
+    if (cNote.on && !cNote.message.trim()) { $("dErr").textContent = "Write the message to the reviewers, or untick it."; return; }
+    const on = cNote.on;
+    preview({ action: "cancel", ...noteReq(cNote) }, (k) => `Cancel ${k} review request${k === 1 ? "" : "s"}${on ? " and e-mail the reviewer" + (k === 1 ? "" : "s") : ""}`, "danger", () => cancelForm(true),
+      on ? `<div class="note small">After each cancellation that works, the message below is sent through PaperPlaza's <em>Contact the reviewer</em>.</div>`
+        : `<div class="note small">No e-mail is sent to the reviewers.</div>`);
+  };
 }
 
 async function preview(req, verb, cls, back, intro = "") {
@@ -1484,7 +1596,7 @@ async function preview(req, verb, cls, back, intro = "") {
       <div><strong>${esc(i.reviewer)}</strong> <span class="muted small">(${esc(i.pin)}) · review ${esc(i.review_id)} · ${esc(i.paper_id)} · ${esc(i.status)}</span></div>
       ${i.skip ? `<div class="st">${esc(i.skip)}</div>` : ""}
       ${i.note && !i.skip ? `<div class="small" style="margin-top:4px">${esc(i.note)}</div>` : ""}
-      ${req.action === "contact" ? `<div class="small" style="margin-top:6px"><span class="muted">Subject:</span> ${esc(i.subject || "(PaperPlaza's default subject)")}</div><pre>${esc(i.message)}</pre>` : ""}
+      ${req.action === "contact" || plan.notify ? `<div class="small" style="margin-top:6px"><span class="muted">Subject:</span> ${esc(i.subject || "(PaperPlaza's default subject)")}</div><pre>${esc(i.message)}</pre>` : ""}
     </div>`).join("");
   openDialog("Check before sending", intro + `<div class="muted small" style="margin-top:12px">Nothing has been sent yet. ${doable} of ${plan.items.length} will be processed.</div>` + items,
     `${back ? `<button id="dBack">Back</button>` : ""}<button id="dClose">Close</button><button class="${cls}" id="dGo" ${doable ? "" : "disabled"}>${esc(verb(doable))}</button>`);
@@ -1501,9 +1613,9 @@ async function execute(planId) {
   tell("reviews", reviews);
   const ok = j.results.filter((r) => r.ok).length;
   unselect(j.results.filter((r) => r.ok).map((r) => r.review_id));
-  openDialog(`Done: ${ok} of ${j.results.length} succeeded`, j.results.map((r) => `<div class="item ${r.ok ? "good" : "bad"}">
+  openDialog(`Done: ${ok} of ${j.results.length} succeeded`, j.results.map((r) => `<div class="item ${r.warn ? "" : r.ok ? "good" : "bad"}">
       <div><strong>${esc(r.reviewer)}</strong> <span class="muted small">review ${esc(r.review_id)} · ${esc(r.paper_id)}</span></div>
-      <div class="st">${r.ok ? "✓" : "✗"} ${esc(r.message)}</div></div>`).join("") +
+      <div class="st">${r.warn ? "⚠" : r.ok ? "✓" : "✗"} ${esc(r.message)}</div></div>`).join("") +
       (ok < j.results.length ? `<div class="muted small">Failed items stay selected so you can retry or check them on PaperPlaza.</div>` : ""),
     `<button class="primary" id="dClose">Close</button>`);
   $("dClose").onclick = () => dlg.close();
@@ -1561,14 +1673,17 @@ function reviewMenu(e, rid) {
   if (!selected.has(rid)) { selected.clear(); selected.add(rid); render(); }
   const n = selected.size, many = n > 1 ? ` (${n} selected)` : "";
   const r = reviews.find((x) => x.review_id === rid);
+  const mk = markOfRow(r);
   openMenu(e, [
     ...memoItems(r),
+    ...markItems(mk), ...(mk && !memoOf(r) ? ["-"] : []),
     { label: `Send a reminder${many}…`, disabled: viewerNote() || (r && isOpen(r) ? "" : "Only for open reviews"), run: () => messageWindow(reminderFor([r])) },
     { label: "Read the review and its attachments", disabled: r && isDone(r) ? "" : "Not submitted yet", run: () => reviewsWindow([rid]) },
     { label: `Past reviews by this reviewer${r && r.pin ? ` (${pastReviews(r).length}${$("includeAll").checked ? "" : " in open papers; tick “Papers with any status” for all"})` : ""}`, disabled: !r || !r.pin ? "No PIN shown" : pastReviews(r).length ? "" : "None in the list", run: () => reviewsWindow(pastReviews(r).map((x) => x.review_id)) },
     { label: "Review details", run: () => reviewDetails(rid) },
     { label: "Reviewer details…", disabled: r && r.pin ? "" : "No PIN shown", run: () => reviewerDetails(r.pin, r.reviewer) },
     memoAction(r),
+    markAction(S.site, r && r.pin, r && r.reviewer, ""),
     "-",
     ...siteMenuItems(),
     "-",
@@ -1786,7 +1901,7 @@ async function readReviews(ids) {
     } catch (e) { body = `<div class="err small">${esc(e.message)}</div>`; }
     if (!$("rvList")) return;
     const p = manyPapers ? papers.find((x) => x.id === r.paper_id) : null;
-    $("rvList").insertAdjacentHTML("beforeend", `<div class="item" id="rv${esc(r.review_id)}">${manyPapers ? `<div class="small"><strong>${esc(p ? p.number : r.paper_id)}</strong> ${esc(r.paper_title || (p ? p.title : ""))}</div>` : ""}<div><strong>${esc(r.reviewer)}</strong> <span class="muted small">(${esc(r.pin)}) · review ${esc(r.review_id)} · reviewer ${esc(r.reviewer_no)} · ${esc(roundOf(r).toLowerCase())} · ${esc(r.status_raw)}</span></div>${files.length ? fileButtons(files) : ""}${body}</div>`);
+    $("rvList").insertAdjacentHTML("beforeend", `<div class="item" id="rv${esc(r.review_id)}">${manyPapers ? `<div class="small"><strong>${esc(p ? p.number : r.paper_id)}</strong> ${esc(r.paper_title || (p ? p.title : ""))}</div>` : ""}<div><strong>${esc(r.reviewer)}</strong> <span class="muted small">(${esc(r.pin)}) · review ${esc(r.review_id)} · reviewer ${esc(r.reviewer_no)} · ${esc(roundOf(r).toLowerCase())} · ${esc(r.status_raw)}</span>${markChips(markOfRow(r))}</div>${files.length ? fileButtons(files) : ""}${body}</div>`);
     wireFiles($("rv" + r.review_id), files, { kind: "review", review_id: r.review_id });
   }
   if ($("rvMsg")) $("rvMsg").remove();
@@ -2080,6 +2195,165 @@ function memoForm(r) {
   if ($("mmDel")) $("mmDel").onclick = () => save("");
   t.onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(t.value); } };
 }
+// ------------------------------------------- reviewer marks (marks.rs)
+async function loadMarks() { try { marks = await api("marks"); } catch { /* keep the last ones */ } }
+const markByKey = (k) => marks.list.find((m) => m.key === k);
+// The mark of a PIN of `site` (default: the open site): its own, or the one of
+// the same person on another PIN, linked by their ORCID ({ m, linked }).
+function markOf(site, pin, orcid) {
+  if (!pin) return null;
+  const k0 = `${site || S.site}|${pin}`;
+  // A PIN you said is the same person as another: that one's mark.
+  const k = (marks.same || {})[k0] || k0;
+  const own = markByKey(k);
+  if (own) return { m: own, linked: k !== k0 };
+  // Another site's mark with the same ORCID (on one site, a shared ORCID is only a possible duplicate).
+  const via = marks.linked[k] ? markByKey(marks.linked[k]) : orcid ? marks.list.find((m) => m.orcid === orcid && m.site !== (site || S.site)) : null;
+  return via ? { m: via, linked: true } : null;
+}
+const markOfRow = (r) => r && r.pin ? markOf(r.site || S.site, r.pin) : null;
+const tagOf = (name) => marks.tags.find((t) => t.name === name) || { name, block: false, colour: "grey" };
+const markBlocks = (x) => !!(x && x.m.tags.some((t) => tagOf(t).block));
+const markBlockTag = (x) => x ? x.m.tags.find((t) => tagOf(t).block) || "" : "";
+function markAbout(x) {
+  const where = x.linked ? (x.m.orcid ? `\nOn PIN ${x.m.pin} at ${x.m.site_name}: same ORCID (${x.m.orcid}).` : `\nOn PIN ${x.m.pin} at ${x.m.site_name}: the same person.`) : "";
+  return `Your mark (${x.m.date})${x.m.note ? `: ${x.m.note}` : ""}${where}`;
+}
+// The coloured tags after a name.
+function markChips(x) {
+  if (!x) return "";
+  const about = esc(markAbout(x));
+  const tags = x.m.tags.length ? x.m.tags : ["note"];
+  return " " + tags.map((t) => { const g = tagOf(t); return `<span class="mtag c-${esc(g.colour)}" title="${about}">${g.block ? "⛔ " : ""}${esc(t)}${x.linked ? " ⇄" : ""}</span>`; }).join(" ");
+}
+// The mark in gray at the top of a right-click menu.
+const markItems = (x) => x ? [{ memo: `Marked: ${x.m.tags.join(", ") || "note"}${x.m.note ? ` — ${x.m.note}` : ""}${x.linked ? ` (via ORCID, PIN ${x.m.pin} at ${x.m.site_name})` : ""}` }] : [];
+const markAction = (site, pin, name, orcid) => ({ label: markOf(site, pin, orcid) ? "Edit the reviewer mark…" : "Mark reviewer…", disabled: pin ? "" : "No PIN shown",
+  run: () => markForm(site, pin, name, orcid) });
+// The mark windows open above the window's own dialog (the picker, the
+// Timeline, …), which stays as it was.
+const mkDlg = $("mkDlg");
+function openMk(title, body, foot) { $("mkHead").textContent = title; $("mkBody").innerHTML = body; $("mkFoot").innerHTML = foot; if (!mkDlg.open) mkDlg.showModal(); }
+const marksChanged = () => { tell("marks", marks); if (!VIEW) render(); if (window.onMarks) window.onMarks(); };
+// Tags and a note on a reviewer. A mark reached through the ORCID is the
+// other PIN's: it is changed there. `preset`: tags ticked at first (a
+// suggestion), besides those it has.
+function markForm(site, pin, name, orcid, preset = []) {
+  const x = markOf(site, pin, orcid);
+  const m = x ? x.m : null;
+  const [tSite, tPin] = x && x.linked ? [m.site, m.pin] : [site || S.site, pin];
+  const has = new Set([...(m ? m.tags : []), ...preset]);
+  openMk(`Reviewer mark — ${name || (m && m.name) || pin}`, `
+    ${x && x.linked ? `<div class="note small">This mark is on PIN ${esc(m.pin)} at ${esc(m.site_name)}, the same person by their ORCID (${esc(m.orcid)}). Changes apply there, and so here.</div>` : ""}
+    ${preset.length ? `<div class="note small">Suggested from what Docket has seen of their requests. Nothing is set until you save.</div>` : ""}
+    <div class="list" style="max-height:none">${marks.tags.map((t, i) => `<label class="li" style="cursor:pointer">
+      <input type="checkbox" data-mt="${i}" ${has.has(t.name) ? "checked" : ""}> <span class="mtag c-${esc(t.colour)}">${t.block ? "⛔ " : ""}${esc(t.name)}</span>
+      <span class="muted small">${t.block ? "do not invite" : "warning only"}</span></label>`).join("")}</div>
+    <label for="mkNote">Note <span class="muted small">(optional)</span></label>
+    <textarea id="mkNote" rows="3" style="width:100%" maxlength="2000" placeholder="For example: retired in 2025, asked not to be invited">${esc(m ? m.note : "")}</textarea>
+    <div class="muted small">Only for you: kept on this computer (and in a settings export), never sent to any site.
+      “Do not invite” tags hide the reviewer in the reviewer picker and make the automatic invitations skip them.${m ? ` Last changed ${esc(m.date)}.` : ""}
+      <button class="link small" id="mkTags">Edit the tags…</button></div>
+    <div class="err" id="mkErr"></div>`,
+    `${m ? `<button id="mkDel">Remove the mark</button>` : ""}<button id="mkClose">Cancel</button><button class="primary" id="mkSave">Save</button>`);
+  $("mkClose").onclick = () => mkDlg.close();
+  const save = async (tags, note) => {
+    try {
+      marks = await api("mark_save", { site: tSite, pin: tPin, name: x && x.linked ? "" : name || "", orcid: x && x.linked ? "" : orcid || "", tags, note });
+      mkDlg.close(); marksChanged();
+    } catch (e) { $("mkErr").textContent = e.message; }
+  };
+  $("mkSave").onclick = () => save(marks.tags.filter((_, i) => document.querySelector(`[data-mt="${i}"]`).checked).map((t) => t.name), $("mkNote").value);
+  if ($("mkDel")) $("mkDel").onclick = () => save([], "");
+  $("mkTags").onclick = () => tagsEditForm(() => markForm(site, pin, name, orcid, preset));
+}
+// Rename, add, remove the tags; choose which ones block invitations.
+function tagsEditForm(back) {
+  const list = marks.tags.map((t) => ({ old: t.name, ...t }));
+  openMk("Reviewer mark tags", `
+    <div class="note small">A “do not invite” tag hides the reviewer in the reviewer picker, leaves them out when adding the earlier reviewers, and makes automatic invitations skip them.
+      Renaming a tag renames it on every mark; removing it takes it off them. “Ranked higher” or “lower” moves the reviewer up or down in Find reviewers (the reason is shown).</div>
+    <div id="tgRows"></div><button class="link small" id="tgAdd">Add a tag</button><div class="err" id="mkErr"></div>`,
+    `<button id="mkClose">Cancel</button><button class="primary" id="tgSave">Save</button>`);
+  const keep = () => document.querySelectorAll("[data-tg]").forEach((row) => {
+    const t = list[Number(row.dataset.tg)];
+    t.name = row.querySelector("[data-f=name]").value; t.block = row.querySelector("[data-f=block]").checked; t.colour = row.querySelector("[data-f=colour]").value;
+    t.rank = Number(row.querySelector("[data-f=rank]").value);
+  });
+  const draw = () => {
+    $("tgRows").innerHTML = list.map((t, i) => `<div class="row" data-tg="${i}" style="margin:4px 0">
+      <input type="text" data-f="name" value="${esc(t.name)}" maxlength="40" style="width:220px">
+      <select data-f="colour" style="width:auto">${marks.colours.map((c) => `<option ${c === t.colour ? "selected" : ""}>${c}</option>`).join("")}</select>
+      <label class="inline small"><input type="checkbox" data-f="block" ${t.block ? "checked" : ""}> do not invite</label>
+      <select data-f="rank" style="width:auto" title="In Find reviewers">${[[1, "ranked higher"], [0, "ranking unchanged"], [-1, "ranked lower"]].map(([v, l]) => `<option value="${v}" ${v === (t.rank || 0) ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <button data-rm="${i}" title="Remove this tag">✕</button></div>`).join("");
+    for (const b of document.querySelectorAll("[data-rm]")) b.onclick = () => { keep(); list.splice(Number(b.dataset.rm), 1); draw(); };
+  };
+  draw();
+  $("tgAdd").onclick = () => { keep(); list.push({ old: "", name: "", block: false, colour: "blue", rank: 0 }); draw(); };
+  const leave = () => (back ? back() : mkDlg.close());
+  $("mkClose").onclick = leave;
+  $("tgSave").onclick = async () => {
+    keep();
+    const gone = marks.tags.some((t) => !list.some((x) => x.old === t.name));
+    if (gone && !(await ask("Removed tags are taken off every reviewer that has them. Save?", "Save"))) return;
+    try { marks = await api("mark_tags_save", { tags: list }); marksChanged(); leave(); }
+    catch (e) { $("mkErr").textContent = e.message; }
+  };
+}
+// Two PINs of one site that look like the same person (same ORCID or
+// e-mail in the Reviewers lists read): say whether they are.
+async function dupForm() {
+  let j;
+  try { j = await api("duplicates", {}, "Looking for duplicate PINs…"); } catch (e) { return say(e.message); }
+  openMk("Possible duplicate PINs", `<div class="note small">Two PINs of one site with the same ORCID or e-mail, among the Reviewers lists and PIN lookups Docket has read.
+      “Same person” keeps the first PIN's mark (the second one's tags and note join it), and their track record and load then count both. PaperPlaza is not changed.</div>
+    <div class="list" id="dpList" style="max-height:480px"></div><div class="err" id="mkErr"></div>`, `<button class="primary" id="mkClose">Close</button>`);
+  $("mkClose").onclick = () => mkDlg.close();
+  const who = (w, pin) => `${esc(w.name || "(name not seen)")} <span class="muted small">(${esc(pin)})${w.affiliation ? ` · ${esc(w.affiliation)}` : ""}</span>`;
+  const draw = () => {
+    $("dpList").innerHTML = j.list.map((x, i) => `<div class="li"><div class="grow">${who(x.a_who, x.a)}<br>${who(x.b_who, x.b)}<div class="small muted">${esc(x.site_name)} · ${esc(x.why)}</div></div>
+      <button data-dp="${i}" data-same="1" title="PIN ${esc(x.a)} keeps the mark">Same person</button><button data-dp="${i}" data-same="">Not the same</button></div>`).join("")
+      || `<div class="li muted small">No possible duplicate among the lists read.</div>`;
+    for (const b of document.querySelectorAll("[data-dp]")) b.onclick = async () => {
+      const x = j.list[Number(b.dataset.dp)];
+      try { marks = await api("mark_same", { site: x.site, main: x.a, other: x.b, same: !!b.dataset.same }); j.list.splice(Number(b.dataset.dp), 1); marksChanged(); draw(); }
+      catch (e) { $("mkErr").textContent = e.message; }
+    };
+  };
+  draw();
+}
+function marksWindow() { popOut("marks", {}, "Reviewer marks", [1000, 820], () => marksForm()); }
+// Every reviewer you marked, on every site.
+async function marksForm() {
+  await loadMarks();
+  openDialog("Reviewer marks", `
+    <div class="note small">Your tags and notes on reviewers, kept only on this computer. A mark belongs to a PIN of one site and holds in all its journals and conferences;
+      through the ORCID shown in your Reviewers list (Request a Review), it also follows the person to their PIN on another site (⇄).</div>
+    <div class="row"><input type="search" id="mkQ" placeholder="Filter by name, PIN, tag, note…" style="flex:1; width:auto">
+      <select id="mkTag" style="width:auto"><option value="">every tag</option>${marks.tags.map((t) => `<option>${esc(t.name)}</option>`).join("")}</select>
+      <button id="mkTagsEdit">Edit the tags…</button><button id="mkDups">Possible duplicates…</button></div>
+    <div class="list" id="mkList" style="max-height:520px"></div>`,
+    `<button class="primary" id="dClose">Close</button>`);
+  dlg.classList.add("wide");
+  const draw = () => {
+    if (!$("mkList")) return;
+    const q = $("mkQ").value.trim().toLowerCase(), tag = $("mkTag").value;
+    const rows = marks.list.filter((m) => (!tag || m.tags.includes(tag)) && (!q || `${m.name} ${m.pin} ${m.tags.join(" ")} ${m.note} ${m.site_name} ${m.orcid}`.toLowerCase().includes(q)))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    $("mkList").innerHTML = rows.map((m) => `<div class="li"><div class="grow">${esc(m.name || "(name not seen)")} <span class="muted small">(${esc(m.pin)}) · ${esc(m.site_name)}${m.orcid ? ` · ORCID ${esc(m.orcid)}` : ""}</span>
+        ${markChips({ m, linked: false })}${m.note ? `<div class="small muted">${esc(m.note)}</div>` : ""}<div class="small muted">${esc(m.date)}</div></div>
+        <button data-mk="${esc(m.key)}">Edit…</button></div>`).join("") || `<div class="li muted small">${marks.list.length ? "No match." : "No reviewer marked yet: right-click a reviewer → Mark reviewer…"}</div>`;
+    for (const b of document.querySelectorAll("[data-mk]")) b.onclick = () => { const m = markByKey(b.dataset.mk); markForm(m.site, m.pin, m.name, m.orcid); };
+  };
+  $("mkQ").oninput = draw; $("mkTag").onchange = draw;
+  $("mkTagsEdit").onclick = () => tagsEditForm();
+  $("mkDups").onclick = () => dupForm();
+  window.onMarks = draw;
+  dlg.addEventListener("close", () => { if (window.onMarks === draw) window.onMarks = null; }, { once: true });
+  closeOnly();
+  draw();
+}
 // A reviewer's entry in the PIN database (or your Reviewers list), with their
 // reviews in the table and the automatic invitations that list them.
 async function reviewerDetails(pin, name) {
@@ -2340,13 +2614,33 @@ async function autoForm(pid, opts = {}) {
   const ex = schedules.find((s) => s.journal === S.journal.code && s.paper_id === pid && s.state !== "done");
   // Starting values of a new schedule (Settings → Invitations).
   const D = { needed: 2, at_once: 3, no_answer_days: 7, attach: false, copy: false, ...(prefs().invite_defaults || {}) };
-  let cands, info, total = 0, matching = 0, track = {}, storedCands = "";
+  let cands, info, total = 0, matching = 0, track = {}, load = {}, storedCands = "", hiddenBlocked = 0, showBlocked = false;
   try {
     const j = await api("candidates", { paper_id: pid, refresh: !!opts.refresh }, "Reading the paper and your Reviewers list from PaperPlaza (large page, this can take a while)…");
     ({ candidates: cands, paper: info, total, matching } = j);
     track = j.track || {};
+    load = j.load || {};
     storedCands = j.stored_at || "";
+    hiddenBlocked = j.blocked_hidden || 0;
+    if (j.marks) marks = j.marks;
   } catch (e) { say(e.message); return; }
+  // Your reviewer marks, for a PIN of the open site (with the ORCID when the list shows it).
+  const orcidOf = (pin) => { const c = cands.find((x) => x.pin === pin); return c ? c.orcid || "" : ""; };
+  const mkOf = (pin) => markOf(S.site, pin, orcidOf(pin));
+  // A reviewer marked "do not invite": asks before adding them.
+  const okToAdd = async (pin, name) => {
+    const x = mkOf(pin);
+    if (markBlocks(x) && !(await ask(`${name} is marked “${markBlockTag(x)}” (do not invite)${x.m.note ? `: ${x.m.note}` : ""}. Add them anyway? Automatic invitations skip them until the mark is changed.`, "Add anyway"))) return false;
+    const b = (load[pin] || {}).busy;
+    return !b || ask(`${name} ${b}. Add them anyway? Automatic invitations pass over them while this lasts (Settings → Invitations).`, "Add anyway");
+  };
+  // "2 open reviews with you · last asked Dec 10, 2026", and why automatic invitations pass over them.
+  const loadHtml = (pin) => {
+    const l = load[pin];
+    if (!l) return "";
+    const parts = [l.open ? `${l.open} open review${l.open === 1 ? "" : "s"} with you` : "", l.last_requested ? `last asked ${fmt(l.last_requested)}` : ""].filter(Boolean);
+    return `<div class="small ${l.busy ? "" : "muted"}" ${l.busy ? `style="color:var(--warn)" title="Automatic invitations pass over them while this lasts (Settings → Invitations)"` : `title="On every site, from what Docket has seen"`}>${esc(parts.join(" · "))}${l.busy ? ` · ${esc(l.busy)}` : ""}</div>`;
+  };
   const version = p.number.split(".").pop();
   const onPaper = new Map(reviews.filter((r) => r.paper_id === pid && !r.from_submission && r.version === version).map((r) => [r.pin, r.state]));
   const queue = ex ? ex.queue.map((b) => ({ ...b, in_list: true })) : [];
@@ -2424,7 +2718,8 @@ async function autoForm(pid, opts = {}) {
       <span class="grip" data-grip="${i}" tabindex="0" title="Drag to change the order (or press ↑ ↓)">⋮⋮</span>
       ${invitable(b) ? `<input type="checkbox" data-pick="${esc(b.pin)}" ${picked.has(b.pin) ? "checked" : ""} title="Invite now: only the ticked names">` : `<span style="width:13px"></span>`}
       <span class="muted qn">${i + 1}.</span>
-      <div class="grow">${esc(b.name)} <span class="muted small">(${esc(b.pin)})${b.invited_on ? ` · invited ${fmt(b.invited_on)}` : ""}${onPaper.has(b.pin) ? ` · ${esc(onPaper.get(b.pin))}` : ""}</span>
+      <div class="grow">${esc(b.name)} <span class="muted small">(${esc(b.pin)})${b.invited_on ? ` · invited ${fmt(b.invited_on)}` : ""}${onPaper.has(b.pin) ? ` · ${esc(onPaper.get(b.pin))}` : ""}</span>${markChips(mkOf(b.pin))}
+        ${!b.invited_on && !b.skipped && markBlocks(mkOf(b.pin)) ? `<div class="small" style="color:var(--warn)">Automatic invitations will skip them (marked “do not invite”)</div>` : ""}
         ${b.in_list ? "" : `<div class="small" style="color:var(--warn)">not on your Reviewers list yet (added when invited)</div>`}
         ${b.skipped ? `<div class="small err" style="margin:0">Skipped: ${esc(b.skipped)}</div>` : ""}</div>
       <button data-q="rm" data-i="${i}" ${b.invited_on ? "disabled title='Already invited'" : "title='Remove from the order'"}>✕</button></div>`).join("")
@@ -2500,14 +2795,17 @@ async function autoForm(pid, opts = {}) {
     $("aPast").innerHTML = past.map((x) => {
       const why = inQueue(x.pin) ? "in the order" : onPaper.has(x.pin) ? onPaper.get(x.pin) : !x.available ? "not available" : "";
       const what = x.reviews.map((r) => `${r.from_submission ? `${esc(r.from_submission)} ` : ""}v${esc(r.version)}: ${esc(r.state)}${r.recommendation ? ` (${esc(r.recommendation)})` : ""}`).join(" · ");
-      return `<div class="li"><div class="grow">${esc(x.name)} <span class="muted small">(${esc(x.pin)})</span>
+      return `<div class="li" data-cpin="${esc(x.pin)}" data-cname="${esc(x.name)}"><div class="grow">${esc(x.name)} <span class="muted small">(${esc(x.pin)})</span>${markChips(mkOf(x.pin))}
         <div class="small ${reviewed(x) ? "" : "muted"}" ${reviewed(x) ? `style="color:var(--ok)"` : ""}>${what}</div></div>
         ${why ? `<span class="muted small">${esc(why)}</span>` : `<button data-padd="${esc(x.pin)}">Add</button>`}</div>`;
     }).join("");
-    for (const b of $("aPast").querySelectorAll("[data-padd]")) b.onclick = () => addPast([b.dataset.padd]);
-    const again = past.filter((x) => reviewed(x) && can(x));
+    for (const b of $("aPast").querySelectorAll("[data-padd]")) b.onclick = async () => { const x = past.find((y) => y.pin === b.dataset.padd); if (await okToAdd(x.pin, x.name)) addPast([x.pin]); };
+    markMenus($("aPast"));
+    // Those marked "do not invite" are left out (each can still be added with its button).
+    const again = past.filter((x) => reviewed(x) && can(x) && !markBlocks(mkOf(x.pin)));
+    const left = past.filter((x) => reviewed(x) && can(x) && markBlocks(mkOf(x.pin))).length;
     $("aPastAll").classList.toggle("hidden", !again.length);
-    $("aPastAll").textContent = `Add the ${again.length} who sent a review`;
+    $("aPastAll").textContent = `Add the ${again.length} who sent a review${left ? ` (not the ${left} marked “do not invite”)` : ""}`;
     $("aPastAll").onclick = (e) => { e.preventDefault(); addPast(again.map((x) => x.pin)); };
   }
   // Their box on Request a Review invites them: no need to be on your Reviewers list.
@@ -2517,27 +2815,44 @@ async function autoForm(pid, opts = {}) {
   }
   function drawCands() {
     drawPast();
-    $("aCount").textContent = $("aSearch").value.trim() || $("aMinPin").value.trim() || $("aTitle").value ? `(${matching} of ${total} match, best first)` : `(${total} people, best match first)`;
+    $("aCount").innerHTML = esc($("aSearch").value.trim() || $("aMinPin").value.trim() || $("aTitle").value ? `(${matching} of ${total} match, best first)` : `(${total} people, best match first)`)
+      + (hiddenBlocked ? ` · <button class="link small" id="aShowBlocked">show the ${hiddenBlocked} marked “do not invite”</button>` : showBlocked ? ` · <button class="link small" id="aShowBlocked">hide those marked “do not invite”</button>` : "");
+    if ($("aShowBlocked")) $("aShowBlocked").onclick = (e) => { e.preventDefault(); showBlocked = !showBlocked; query(); };
     $("aCands").innerHTML = cands.map((c) => {
       const why = inQueue(c.pin) ? "in the order" : onPaper.has(c.pin) ? onPaper.get(c.pin) : !c.available && !pastOk.has(c.pin) ? "not available" : "";
-      return `<div class="li"><span class="badge" title="Recommendation score (0–100)">${c.score}</span><div class="grow">${esc(c.name)} <span class="muted small">(${c.title ? `${esc(c.title)}, ` : ""}${esc(c.pin)}) · ${esc(c.affiliation)}</span>
+      return `<div class="li" data-cpin="${esc(c.pin)}" data-cname="${esc(c.name)}"><span class="badge" title="Recommendation score (0–100)">${c.score}</span><div class="grow">${esc(c.name)} <span class="muted small">(${c.title ? `${esc(c.title)}, ` : ""}${esc(c.pin)}) · ${esc(c.affiliation)}</span>${markChips(mkOf(c.pin))}
         ${c.in_list ? "" : `<span class="small" style="color:var(--warn)"> · not on your list</span>`}
         ${c.conflict ? `<div class="small err" style="margin:0">Possible conflict: ${esc(c.conflict)}</div>` : ""}
         ${track[c.pin] ? `<div class="small muted" title="What Docket has seen of their review requests">With you: ${esc(track[c.pin])}</div>` : ""}
-        ${c.reasons.map((r) => `<div class="small" style="color:var(--ok)">${esc(r)}</div>`).join("")}</div>
+        ${loadHtml(c.pin)}
+        ${c.reasons.map((r) => `<div class="small" style="color:var(${r.startsWith("moved down") ? "--warn" : "--ok"})">${esc(r)}</div>`).join("")}</div>
         ${why ? `<span class="muted small">${esc(why)}</span>` : `<button data-add="${esc(c.pin)}">Add</button>`}</div>`;
     }).join("") || `<div class="li muted small">No match.</div>`;
-    for (const b of $("aCands").querySelectorAll("[data-add]")) b.onclick = () => {
+    for (const b of $("aCands").querySelectorAll("[data-add]")) b.onclick = async () => {
       const c = cands.find((x) => x.pin === b.dataset.add);
+      if (!(await okToAdd(c.pin, c.name)) || inQueue(c.pin)) return;
       queue.push({ pin: c.pin, name: c.name, invited_on: null, in_list: c.in_list });
       drawQueue(); drawCands();
     };
+    markMenus($("aCands"));
   }
+  // Right-click a name: mark the reviewer.
+  function markMenus(box) {
+    for (const row of box.querySelectorAll("[data-cpin]")) row.oncontextmenu = (e) => {
+      const pin = row.dataset.cpin;
+      openMenu(e, [...markItems(mkOf(pin)), markAction(S.site, pin, row.dataset.cname, orcidOf(pin))]);
+    };
+  }
+  // A mark changed: the ranking and the hidden ones may change too.
+  window.onMarks = () => { if ($("aCands")) { drawQueue(); query(); } };
   async function query() {
     try {
-      const j = await api("candidates", { paper_id: pid, q: $("aSearch").value.trim(), min_pin: $("aMinPin").value.trim(), titles: $("aTitle").value.split(",").filter(Boolean) });
+      const j = await api("candidates", { paper_id: pid, q: $("aSearch").value.trim(), min_pin: $("aMinPin").value.trim(), titles: $("aTitle").value.split(",").filter(Boolean), show_blocked: showBlocked });
       ({ candidates: cands, total, matching } = j);
       track = j.track || {};
+      load = j.load || {};
+      hiddenBlocked = j.blocked_hidden || 0;
+      if (j.marks) marks = j.marks;
       drawCands();
     } catch (e) { $("dErr").textContent = e.message; }
   }
@@ -2756,6 +3071,7 @@ function importSettings() {
 }
 
 // ------------------------------------------- settings
+const bytesText = (n) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} kB` : `${(n / 1048576).toFixed(1)} MB`);
 function openSettings(tab) {
   popOut("settings", { tab: tab || "" }, "Settings", [920, 820], () => settingsForm(tab));
 }
@@ -2811,6 +3127,10 @@ async function settingsForm(tab, msg) {
       <label class="inline"><input type="checkbox" id="sNReady" ${ck(c.notify.ready)}> All the reviews of a paper are in</label>
       <label class="inline"><input type="checkbox" id="sNMine" ${ck(c.notify.mine)}> As a reviewer: a new request, a review due within 3 days or overdue</label>
       <div class="muted small">For these, Docket reads the open list again at each check (Automation → check interval) while it is logged in: the journal's reviews as an editor, your review requests (in every journal if “All journals” is ticked) as a reviewer.</div></div>
+      <h3>New releases</h3>
+      <label class="inline"><input type="checkbox" id="sUpd" ${ck(c.check_updates)}> Look for a new release of Docket once a day</label>
+      <button class="link small" id="sUpdNow">Check now</button> <span class="small muted" id="sUpdRes">You have Docket ${esc(c.version || "")}.</span>
+      <div class="muted small">Asks github.com for the latest release, with nothing but Docket's name and version. Nothing is downloaded or installed: a line at the top links to the release page.</div>
       <h3>Table</h3>
       <div class="row"><label class="inline">Show at first <select id="sFilter" style="width:auto">${FILTERS.editor.map(([v, l]) => opt(v, c.table.filter || "open", l)).join("")}</select></label>
         <label class="inline"><input type="checkbox" id="sAll" ${ck(c.table.include_all)}> Papers with any status</label>
@@ -2823,6 +3143,10 @@ async function settingsForm(tab, msg) {
         <select id="sFrom" style="width:auto">${hours(h[0])}</select> to <select id="sTo" style="width:auto">${hours(h[1])}</select>
         <label class="inline"><input type="checkbox" id="sWeek" ${ck(a.weekdays_only)}> Monday to Friday only</label></div>
       <div class="muted small">Outside these hours nothing is checked or sent; it happens at the next check that is allowed.</div>
+      <div class="row" style="margin-top:6px"><label class="inline"><input type="checkbox" id="sAway" ${ck(!!a.away)}> Away from</label>
+        <input type="date" id="sAwayFrom" value="${(a.away || [])[0] || today()}" style="width:auto"> to <input type="date" id="sAwayTo" value="${(a.away || [])[1] || today()}" style="width:auto"></div>
+      <div class="muted small">While away, nothing automatic is sent (invitations, cancellations, site notes); what falls due meanwhile goes out at the first check after the last day.
+        Notifications and the menu-bar summary go on.</div>
       <h3>Site notes</h3>
       <div class="note small">PaperPlaza's own notes, sent from its <em>Reminders and thanks</em> pages with the site's letters and recorded there,
         as if you sent them yourself on the site. No personal message is sent. With <em>Ask me first</em>, the notes wait for you:
@@ -2856,7 +3180,18 @@ async function settingsForm(tab, msg) {
       <div class="row"><label class="inline"><input type="checkbox" id="iNoAns" ${ck(c.invite_defaults.no_answer_days > 0)}> Invite the next name when an invitation is unanswered after
         <input type="text" class="num" id="iDays" value="${c.invite_defaults.no_answer_days || 7}"> days</label></div>
       <div class="row"><label class="inline"><input type="checkbox" id="iAttach" ${ck(c.invite_defaults.attach)}> Attach the manuscript</label>
-        <label class="inline"><input type="checkbox" id="iCopy" ${ck(c.invite_defaults.copy)}> Send me a copy</label></div>`,
+        <label class="inline"><input type="checkbox" id="iCopy" ${ck(c.invite_defaults.copy)}> Send me a copy</label></div>
+      <h3>Busy reviewers</h3>
+      <div class="muted small">Automatic invitations pass over someone (until it no longer holds) who:</div>
+      <div class="row"><label class="inline"><input type="checkbox" id="iMaxOn" ${ck(c.invite_defaults.max_open > 0)}> already has
+        <input type="text" class="num" id="iMaxOpen" value="${c.invite_defaults.max_open || 2}"> open reviews with you</label></div>
+      <div class="row"><label class="inline"><input type="checkbox" id="iCoolOn" ${ck(c.invite_defaults.cooldown_days > 0)}> was asked in the last
+        <input type="text" class="num" id="iCool" value="${c.invite_defaults.cooldown_days || 60}"> days</label></div>
+      <div class="muted small">On every site (one person's PINs are linked by their ORCID, or because you said they are the same person), from what Docket has seen.
+        Find reviewers shows it under each name and asks before you add them.</div>
+      <h3>Reviewer marks</h3>
+      <div class="muted small">Your tags and notes on reviewers (Retired, Non-responsive, …): “do not invite” ones are hidden in the reviewer picker and skipped by automatic invitations.</div>
+      <button id="iMarks" style="margin-top:6px">Reviewer marks…</button>`,
     messages: `
       <label for="mSig">Signature <span class="muted small">(what <code>%signature</code> stands for)</span></label>
       <textarea id="mSig" style="min-height:80px">${esc(t.signature || "")}</textarea>
@@ -2866,6 +3201,9 @@ async function settingsForm(tab, msg) {
       <div class="row"><label class="inline"><input type="checkbox" id="mCopy" ${ck(c.message_defaults.copy_me)}> Send me a copy</label>
         <label class="inline"><input type="checkbox" id="mNoArch" ${ck(c.message_defaults.do_not_archive)}> Do not archive</label>
         <label class="inline"><input type="checkbox" id="mEyes" ${ck(c.message_defaults.my_eyes_only)}> For my eyes only</label></div>
+      <h3>Extended deadlines</h3>
+      <label class="inline"><input type="checkbox" id="mTellExt" ${ck(c.message_defaults.tell_extension)}> Tick “Tell the reviewers about the new deadline” when extending deadlines</label>
+      <div class="muted small">The message is the template “${EXT_TPL}” (or the one chosen in the Extend window), sent through PaperPlaza's <em>Contact the reviewer</em> after each extension; you see it in the preview first.</div>
       <h3>Calendar</h3>
       <label class="inline"><input type="checkbox" id="mCalSet" ${ck(c.message_defaults.calendar !== false)}> Show a calendar beside messages, to look up dates and insert them</label>`,
     accounts: `
@@ -2885,8 +3223,14 @@ async function settingsForm(tab, msg) {
       <label class="inline"><input type="checkbox" id="aCache" ${ck(c.keep_site_copy)}> Keep a copy of the sites' lists on this computer</label>
       <div class="muted small">When you open a journal, its last list shows at once while Docket reads it again; nothing can be sent until that is done.
         Reviewers lists and reviewers looked up by PIN are reused for 7 days (<em>Read it again</em> reads them anew), abstracts until they change.
-        Review texts and files are never kept. Kept in the settings folder (<code>site-cache</code>), not in a settings export. Turning this off deletes the copy.</div>
-      <div class="row"><button id="aForget" ${c.site_copy_bytes ? "" : "disabled"}>Forget the stored copy</button><span class="muted small" id="aCacheSize">${c.site_copy_bytes ? `${(c.site_copy_bytes / 1048576).toFixed(1)} MB stored` : "Nothing stored"}</span></div>`,
+        Review texts and files are not part of it (see below). Kept in the settings folder (<code>site-cache</code>), not in a settings export. Turning this off deletes the copy.</div>
+      <div class="row"><button id="aForget" ${c.site_copy_bytes ? "" : "disabled"}>Forget the stored copy</button><span class="muted small" id="aCacheSize">${c.site_copy_bytes ? `${bytesText(c.site_copy_bytes)} stored` : "Nothing stored"}</span></div>
+      <h3>Reviews and letters</h3>
+      <label class="inline"><input type="checkbox" id="aTexts" ${ck(c.keep_texts)}> Keep the reviews and letters I open, to search them</label>
+      <div class="muted small">From then on, each review you read (confidential comments to the editor included), the reviews of papers you reviewed (<em>Read the reviews</em>),
+        and the decisions, letters, drafts and messages of <em>Past decisions and messages</em> are kept, and <em>Search stored data</em> (⇧⌘F) finds words in them.
+        Attached files are not kept. Only on this computer (<code>kept-texts.json</code> in the settings folder), never in a settings export, never sent anywhere. Turning this off deletes them.</div>
+      <div class="row"><button id="aTextsForget" ${c.texts_bytes ? "" : "disabled"}>Forget the kept reviews and letters</button><span class="muted small" id="aTextsSize">${c.texts_bytes ? `${bytesText(c.texts_bytes)} kept` : "Nothing kept"}</span></div>`,
     activity: `<div class="row"><select id="vKind" style="width:auto"><option value="">Everything</option><option value="invitation">Invitations</option><option value="cancellation">Cancellations</option>
         <option value="thanks">Thank-you notes</option><option value="confirmation">Confirmation requests</option><option value="reminder">Reminders</option><option value="problem">Problems</option></select>
         <input type="search" id="vQ" placeholder="Search paper, reviewer, text…" style="width:260px"><span class="spacer"></span><span class="muted small" id="vCount"></span><button id="vCsv">Export CSV</button></div>
@@ -2901,19 +3245,31 @@ async function settingsForm(tab, msg) {
   let cur = SETTINGS_TABS.some(([k]) => k === tab) ? tab : "general";
   const show = (k) => { cur = k; for (const [x] of SETTINGS_TABS) { $("pane-" + x).classList.toggle("hidden", x !== k); } for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("on", b.dataset.tab === k); $("sSave").classList.toggle("hidden", k === "activity"); if (k === "activity") drawActivity(); };
   for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => show(b.dataset.tab);
+  $("sUpdNow").onclick = async (e) => {
+    e.preventDefault();
+    $("sUpdRes").textContent = "Asking GitHub…";
+    try {
+      const u = await api("update_status", { force: true });
+      $("sUpdRes").textContent = u.error ? `Could not ask GitHub: ${u.error}` : u.newer ? `Docket ${u.latest.replace(/^v/, "")} is available (you have ${u.current}).` : `You have the latest release (${u.current}).`;
+      if (u.newer && !VIEW) checkUpdate();
+    } catch (err) { $("sUpdRes").textContent = err.message; }
+  };
 
   const num = (id) => Number($(id).value.trim());
   const rep = (id) => ({ on: $(id + "On").checked, after_days: num(id + "Days"), max: num(id + "Max"), attach: $(id + "Attach").checked, copy_me: $(id + "Copy").checked, ask: $(id + "Ask").checked, letter: $(id + "Letter").value });
   const read = () => ({
     cfg: {
       ...(NATIVE ? { dock: $("sDock").value } : {}),
+      check_updates: $("sUpd").checked,
       notify: { invitations: $("sNInv").checked, notes: $("sNNotes").checked, problems: $("sNProb").checked,
         received: $("sNRec").checked, overdue: $("sNLate").checked, ready: $("sNReady").checked, mine: $("sNMine").checked },
       table: { filter: $("sFilter").value, include_all: $("sAll").checked, hide_tags: !$("sTags").checked },
-      automation: { paused: $("sPaused").checked, every_minutes: num("sEvery"), hours: $("sHours").checked ? [num("sFrom"), num("sTo")] : null, weekdays_only: $("sWeek").checked },
-      invite_defaults: { needed: num("iNeeded"), at_once: num("iAtOnce"), no_answer_days: $("iNoAns").checked ? num("iDays") : 0, attach: $("iAttach").checked, copy: $("iCopy").checked },
-      message_defaults: { cc: $("mCc").value.trim(), copy_me: $("mCopy").checked, do_not_archive: $("mNoArch").checked, my_eyes_only: $("mEyes").checked, calendar: $("mCalSet").checked },
-      auto_login: $("aAuto").checked, viewer: $("aViewer").checked, keep_site_copy: $("aCache").checked,
+      automation: { paused: $("sPaused").checked, every_minutes: num("sEvery"), hours: $("sHours").checked ? [num("sFrom"), num("sTo")] : null, weekdays_only: $("sWeek").checked,
+        away: $("sAway").checked ? [$("sAwayFrom").value, $("sAwayTo").value] : null },
+      invite_defaults: { needed: num("iNeeded"), at_once: num("iAtOnce"), no_answer_days: $("iNoAns").checked ? num("iDays") : 0, attach: $("iAttach").checked, copy: $("iCopy").checked,
+        max_open: $("iMaxOn").checked ? num("iMaxOpen") : 0, cooldown_days: $("iCoolOn").checked ? num("iCool") : 0 },
+      message_defaults: { cc: $("mCc").value.trim(), copy_me: $("mCopy").checked, do_not_archive: $("mNoArch").checked, my_eyes_only: $("mEyes").checked, calendar: $("mCalSet").checked, tell_extension: $("mTellExt").checked },
+      auto_login: $("aAuto").checked, viewer: $("aViewer").checked, keep_site_copy: $("aCache").checked, keep_texts: $("aTexts").checked,
     },
     login: $("sLogin").checked,
     notes: { thanks: { accept: { on: $("tAcc").checked }, review: { on: $("tRev").checked }, copy_me: $("tCopy").checked, ask: $("tAsk").checked,
@@ -2993,6 +3349,7 @@ async function settingsForm(tab, msg) {
     };
   }
   $("mTpl").onclick = () => leave(() => templatesForm(() => settingsForm("messages")));
+  $("iMarks").onclick = () => (NATIVE ? marksWindow() : leave(() => marksForm()));
   $("aExport").onclick = exportSettings;
   $("aTestLogins").onclick = async () => {
     $("aTestOut").textContent = "";
@@ -3004,6 +3361,10 @@ async function settingsForm(tab, msg) {
   // In the app, importing happens in the main window (it logs out).
   $("aImport").onclick = () => leave(() => { if (VIEW) { native({ cmd: "command", data: "settings-import" }); native({ cmd: "close" }); } else importSettings(); });
   $("aFolder").onclick = () => api("reveal_settings").catch((e) => { $("dErr").textContent = e.message; });
+  $("aTextsForget").onclick = async () => {
+    if (!(await ask("Delete every review, letter and message Docket kept for searching? They stay on PaperPlaza.", "Delete"))) return;
+    try { await api("texts_forget"); $("aTextsSize").textContent = "Nothing kept"; $("aTextsForget").disabled = true; } catch (e) { $("dErr").textContent = e.message; }
+  };
   $("aForget").onclick = async () => {
     try { await api("site_copy_forget"); $("aCacheSize").textContent = "Nothing stored"; $("aForget").disabled = true; } catch (e) { $("dErr").textContent = e.message; }
   };
@@ -3088,7 +3449,7 @@ function menuCommand(action, arg) {
     return;
   }
   if (dlg.open && !["show", "pause-all"].includes(action) && !(NATIVE && action === "settings")) return say(`Close “${$("dlgHead").textContent}” first.`);
-  if (!S.logged_in && !["show", "settings-export", "settings-import", "templates", "settings", "pause-all", "calendar"].includes(action)) return say("Log in first.");
+  if (!S.logged_in && !["show", "settings-export", "settings-import", "templates", "settings", "pause-all", "calendar", "marks"].includes(action)) return say("Log in first.");
   const editorOnly = () => { if (!S.role || mode !== "editor") { say("Open the Associate Editor role of a journal first."); return true; } return false; };
   const run = {
     show: () => {},
@@ -3101,6 +3462,10 @@ function menuCommand(action, arg) {
     unfold: () => { folded.clear(); saveFolded(); render(); },
     csv: () => $("btnCsv").click(),
     templates: () => templatesForm(),
+    marks: () => marksWindow(),
+    today: () => todayWindow(),
+    search: () => searchWindow(),
+    ack: () => ackWindow(),
     calendar: () => calendarWindow(),
     timeline: () => (mode === "editor" && papers.length ? timelineWindow() : say("Open the Associate Editor role of a journal and load its list first.")),
     message: () => editorOnly() || messageWindow(),
@@ -3248,6 +3613,173 @@ async function wireIcs() {
 
 // ---- A: the calendar window
 let calRedraw = null;
+// ---- Needs you today: what calls for you in every journal and site, from
+// the open list and the stored copies of the others (nothing is read anew).
+function todayWindow() { popOut("today", {}, "Needs you today", [960, 780], () => todayForm()); }
+const TODAY_KINDS = { ready: "Ready for a decision", overdue: "Overdue reviews", mine: "Your own reviews", unanswered: "Invitations without an answer", reviewers: "Papers short of reviewers" };
+// Open a journal's list in the main window (another site's too).
+async function openPlace(x) {
+  if (VIEW || !NATIVE) { if (dlg.open) dlg.close(); }
+  if (VIEW) return tell("open-place", x);
+  try {
+    if (x.site && x.site !== S.site) await switchSiteNow(x.site);
+    if (x.journal && (!S.journal || S.journal.code !== x.journal)) {
+      S = await api("journal", { code: x.journal }, "Opening the journal…");
+      const rs = S.roles || [];
+      const pick = rs.find((r) => r.kind === (x.role || "editor")) || rs[0];
+      if (pick) await openRole(pick.command); else renderHeader();
+    }
+  } catch (e) { say(e.message); renderHeader(); }
+}
+// The usual right-click menu of a row of the open list, else "Open …".
+function placeMenu(e, x) {
+  const r = x.review_id && x.kind !== "mine" ? reviews.find((y) => y.review_id === x.review_id) : null;
+  if (x.current && r) return reviewMenu(e, r.review_id);
+  if (x.current && x.paper_id && papers.some((p) => p.id === x.paper_id)) return paperMenu(e, x.paper_id);
+  const a = x.kind === "mine" ? assignments.find((y) => y.review_id === x.review_id && (y.site || S.site) === x.site) : null;
+  if (a) return assignmentMenu(e, aKey(a));
+  openMenu(e, [{ label: `Open ${x.journal} (${x.site_name}) in the main window`, run: () => openPlace({ site: x.site, journal: x.journal, role: x.kind === "mine" ? "reviewer" : "editor" }) }]);
+}
+async function todayForm() {
+  let j;
+  try { j = await api("today", {}, "Looking through your lists…"); } catch (e) { return say(e.message); }
+  openDialog("Needs you today", `<div id="tdBody"></div>`, `<button id="tdRefresh">Look again</button><button class="primary" id="dClose">Close</button>`);
+  dlg.classList.add("wide");
+  closeOnly();
+  const draw = () => {
+    const items = j.items || [];
+    const groups = Object.keys(TODAY_KINDS).map((k) => [k, items.filter((i) => i.kind === k)]).filter(([, l]) => l.length);
+    const src = (j.sources || []).map((s) => `${esc(s.journal || "your reviews")} <span class="muted">(${esc(s.site)}${s.current ? ", open now" : `, as of ${esc(s.at)}`})</span>`).join(" · ");
+    $("tdBody").innerHTML = `${j.away ? `<div class="note small">You are away until ${esc(fmt(j.away))}: nothing automatic is sent until then (Settings → Automation).</div>` : ""}
+      ${groups.length ? groups.map(([k, l]) => `<h3 style="margin:14px 0 4px">${TODAY_KINDS[k]} <span class="muted small">(${l.length})</span></h3>
+        <div class="list">${l.map((x) => `<div class="li" data-td="${items.indexOf(x)}" title="Right-click for what you can do"><div class="grow"><strong>${esc(x.number)}</strong>
+          <span class="muted small">${esc(x.site_name)} · ${esc(x.journal)}${x.who ? ` · ${esc(x.who)}` : ""}</span><div class="small">${esc(x.text)}</div></div>
+          <span class="muted small">${x.current ? "" : x.at ? `as of ${esc(x.at)}` : ""}</span></div>`).join("")}</div>`).join("")
+        : `<div class="card muted">Nothing needs you in the lists Docket has.</div>`}
+      <div class="small muted" style="margin-top:12px">From: ${src || "no list yet"}. ${j.stored ? "Other journals are as last read: open one (right-click a line) to bring it up to date."
+        : "Only the open list is used: the stored copy of the sites' lists is off (Settings → Accounts &amp; data)."}
+        Limits from Settings → Invitations (reviewers needed, days without an answer).</div>`;
+    for (const row of document.querySelectorAll("[data-td]")) row.oncontextmenu = (e) => placeMenu(e, items[Number(row.dataset.td)]);
+  };
+  $("tdRefresh").onclick = async () => { try { j = await api("today", {}, "Looking through your lists…"); draw(); } catch (e) { say(e.message); } };
+  draw();
+}
+
+// ---- Search what Docket keeps on this computer (never the sites).
+function searchWindow() { popOut("search", {}, "Search stored data", [960, 780], () => searchForm()); }
+const SEARCH_KINDS = { paper: "Papers", text: "Reviews, letters and messages", mine: "Your own reviews", memo: "Your memos", mark: "Reviewer marks", activity: "Sent by Docket" };
+async function searchForm() {
+  openDialog("Search stored data", `
+    <div class="note small">Searches what Docket keeps on this computer: the papers of the lists it stored (title, authors, keywords, abstract, reviewers' names),
+      your own reviews, your memos, your reviewer marks, what Docket sent by itself, and the reviews and letters you opened if Settings → Accounts &amp; data keeps them.
+      Nothing is sent to the sites.</div>
+    <input type="search" id="srQ" placeholder="Words to find (all of them), e.g. a name, a keyword, a paper number…" style="width:100%">
+    <div id="srBody" style="margin-top:8px"></div><div class="err" id="dErr"></div>`, `<button class="primary" id="dClose">Close</button>`);
+  dlg.classList.add("wide");
+  closeOnly();
+  let res = [], timer;
+  const draw = (j) => {
+    res = j.results || [];
+    const groups = Object.keys(SEARCH_KINDS).map((k) => [k, res.filter((r) => r.kind === k)]).filter(([, l]) => l.length);
+    $("srBody").innerHTML = (groups.length ? groups.map(([k, l]) => `<h3 style="margin:12px 0 4px">${SEARCH_KINDS[k]} <span class="muted small">(${l.length})</span></h3>
+      <div class="list">${l.map((x) => `<div class="li" data-sr="${res.indexOf(x)}"><div class="grow">${x.number ? `<strong>${esc(x.number)}</strong> ` : ""}${x.title ? esc(x.title) : esc(x.who || "")}
+        <span class="muted small">${esc(x.site_name || "")}${x.journal ? ` · ${esc(x.journal)}` : ""}${x.who && x.title ? ` · ${esc(x.who)}` : ""}${x.date ? ` · ${esc(x.date)}` : ""}</span>
+        <div class="small muted">${esc(x.text || "")}</div></div></div>`).join("")}</div>`).join("") : `<div class="muted small">Nothing found.</div>`)
+      + (j.total > res.length ? `<div class="small muted">The first ${res.length} of ${j.total}: add a word to narrow.</div>` : "")
+      + (j.stored ? "" : `<div class="small muted">The stored copy of the sites' lists is off: only the open list's papers are searched.</div>`)
+      + (j.texts ? "" : `<div class="small muted">Reviews and letters are not kept, so they are not searched (Settings → Accounts &amp; data → <em>Keep the reviews and letters I open</em>).</div>`);
+    for (const row of document.querySelectorAll("[data-sr]")) {
+      const x = res[Number(row.dataset.sr)];
+      if (x.kind === "text") { row.style.cursor = "pointer"; row.title = "Click to read it; right-click for the paper"; row.onclick = () => keptText(x); }
+    }
+    for (const row of document.querySelectorAll("[data-sr]")) row.oncontextmenu = (e) => {
+      const x = res[Number(row.dataset.sr)];
+      if (x.kind === "mark") return openMenu(e, [markAction(x.site, x.pin, x.who, x.orcid || "")]);
+      if (x.kind === "memo" || x.kind === "activity" || x.kind === "text") return x.current && x.paper_id ? paperMenu(e, x.paper_id) : openMenu(e, [{ label: `Open ${x.journal} (${x.site_name}) in the main window`, run: () => openPlace({ site: x.site, journal: x.journal }) }]);
+      placeMenu(e, x);
+    };
+  };
+  const go = async () => {
+    $("dErr").textContent = "";
+    const q = $("srQ").value.trim();
+    if (q.length < 2) { $("srBody").innerHTML = ""; return; }
+    try { draw(await api("search_stored", { q })); } catch (e) { $("dErr").textContent = e.message; }
+  };
+  $("srQ").oninput = () => { clearTimeout(timer); timer = setTimeout(go, 250); };
+  $("srQ").focus();
+}
+
+// A kept review, letter or message, with the words searched for marked.
+function keptText(x) {
+  const words = ($("srQ") ? $("srQ").value : "").toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+  let h = esc(x.body || "");
+  for (const w of words) h = h.replace(new RegExp(esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), (m) => `<mark>${m}</mark>`);
+  openMk(`${x.number} · ${x.title}`, `<div class="small muted">${esc(x.site_name)} · ${esc(x.journal)}${x.who ? ` · ${esc(x.who)}` : ""}${x.date ? ` · ${esc(x.date)}` : ""} · as kept on this computer</div>
+    <div style="white-space:pre-wrap; max-height:560px; overflow:auto; margin-top:8px">${h}</div>`, `<button class="primary" id="mkClose">Close</button>`);
+  $("mkClose").onclick = () => mkDlg.close();
+}
+// ---- Reviewer acknowledgements: who sent a review in a year, and a proof
+// of review for one of them (made here, sent nowhere).
+function ackWindow() { popOut("ack", {}, "Reviewer acknowledgements", [960, 780], () => ackForm()); }
+async function ackForm(year) {
+  let j;
+  try { j = await api("acknowledgements", { year: year || new Date().getFullYear() }, "Counting the reviews…"); } catch (e) { return say(e.message); }
+  if (!year && !j.list.length && j.years.length) return ackForm(j.years[0]);
+  openDialog("Reviewer acknowledgements", `
+    <div class="note small">The reviewers who sent you a review in a year (by the day it was received), from what Docket has seen since it was installed, by site and journal:
+      for a journal's thank-you list or your editor's report. Right-click a name for a proof of review.</div>
+    <div class="row"><label class="inline">Year <select id="akYear" style="width:auto">${(j.years.length ? j.years : [j.year]).map((y) => `<option ${y === j.year ? "selected" : ""}>${y}</option>`).join("")}</select></label>
+      <select id="akJ" style="width:auto"><option value="">every journal</option>${[...new Set(j.list.map((x) => `${x.site_name} · ${x.journal}`))].map((t) => `<option>${esc(t)}</option>`).join("")}</select>
+      <input type="search" id="akQ" placeholder="Filter by name or PIN" style="width:200px"><span class="spacer"></span>
+      <button id="akCopy">Copy the names</button><button id="akCsv">Export CSV</button></div>
+    <div class="list" id="akList" style="max-height:540px"></div><div class="err" id="dErr"></div>`, `<button class="primary" id="dClose">Close</button>`);
+  dlg.classList.add("wide");
+  closeOnly();
+  const rows = () => { const q = $("akQ").value.trim().toLowerCase(), jn = $("akJ").value;
+    return j.list.filter((x) => (!jn || `${x.site_name} · ${x.journal}` === jn) && (!q || `${x.name} ${x.pin}`.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name)); };
+  const draw = () => {
+    const l = rows();
+    $("akList").innerHTML = l.map((x) => `<div class="li" data-ak="${j.list.indexOf(x)}"><div class="grow">${esc(x.name || "(name not seen)")} <span class="muted small">(${esc(x.pin)}) · ${esc(x.site_name)} · ${esc(x.journal)}</span>
+        <div class="small muted">${x.count} review${x.count === 1 ? "" : "s"}: ${x.dates.map((d) => esc(fmt(d))).join(", ")}</div></div></div>`).join("")
+      || `<div class="li muted small">No review received in ${j.year} among what Docket has seen.</div>`;
+    for (const row of document.querySelectorAll("[data-ak]")) row.oncontextmenu = (e) => { const x = j.list[Number(row.dataset.ak)]; openMenu(e, [{ label: "Proof of review…", run: () => proofForm(x, j) }]); };
+  };
+  $("akYear").onchange = () => ackForm(Number($("akYear").value));
+  $("akQ").oninput = draw; $("akJ").onchange = draw;
+  $("akCopy").onclick = () => navigator.clipboard.writeText(rows().map((x) => x.name).join("; ")).then(() => { $("akCopy").textContent = "Copied"; });
+  $("akCsv").onclick = async () => {
+    try { await saveCsv(`Docket reviewers ${j.year}.csv`, [["Reviewer", "PIN", "Site", "Journal", "Reviews", "Received on"], ...rows().map((x) => [x.name, x.pin, x.site_name, x.journal, x.count, x.dates.join("; ")])]); }
+    catch (e) { $("dErr").textContent = e.message; }
+  };
+  draw();
+}
+// The text of a proof of review, to edit, copy or save in Downloads.
+function proofForm(x, j) {
+  const n = x.count === 1 ? "one manuscript" : `${x.count} manuscripts`;
+  const text = `To whom it may concern,\n\nI confirm that ${x.name} reviewed ${n} for ${x.journal} (${x.site_name}) in ${j.year}, ${x.count === 1 ? "the review being" : "the reviews being"} received on ${x.dates.map(fmt).join(", ")}.\n\n${j.signature || ""}`.trim();
+  openMk("Proof of review", `<div class="note small">Made here and sent nowhere: edit it, then copy it or save it as a text file in Downloads.</div>
+    <textarea id="pfText" style="width:100%; min-height:260px">${esc(text)}</textarea><div class="err" id="mkErr"></div>`,
+    `<button id="mkClose">Close</button><button id="pfCopy">Copy</button><button class="primary" id="pfSave">Save to Downloads</button>`);
+  $("mkClose").onclick = () => mkDlg.close();
+  $("pfCopy").onclick = () => navigator.clipboard.writeText($("pfText").value).then(() => { $("pfCopy").textContent = "Copied"; });
+  $("pfSave").onclick = async () => {
+    try { await api("save_download", { name: `Proof of review ${x.name.replace(/[^\p{L}\p{N} ,.-]/gu, "")} ${j.year}.txt`, text: $("pfText").value }); }
+    catch (e) { $("mkErr").textContent = e.message; }
+  };
+}
+
+// ---- A newer release of Docket (asked of GitHub once a day, Settings → General).
+async function checkUpdate() {
+  let u;
+  try { u = await api("update_status"); } catch { return; }
+  const b = $("updBanner");
+  if (!b || !u.offer) { if (b) b.classList.add("hidden"); return; }
+  b.innerHTML = `Docket ${esc(u.latest.replace(/^v/, ""))} is available (you have ${esc(u.current)}). <a href="${esc(u.url)}" target="_blank" rel="noopener">See the release</a>
+    · <button class="link small" id="updLater">Not now</button>`;
+  b.classList.remove("hidden");
+  $("updLater").onclick = async () => { b.classList.add("hidden"); try { await api("update_status", { dismiss: u.latest }); } catch {} };
+}
+
 // ---- Timeline: each paper from submission to its decision, its reviewers,
 // statistics, and the reviewers' timeliness. Built from the papers and
 // reviews loaded, what Docket remembers of each review, and the papers' Log
@@ -3362,7 +3894,8 @@ async function timelineForm() {
   let tab = "papers", stop = false, sortKey = "requests", sortDir = -1;
   openDialog("Timeline", `
     <div class="tabs"><button data-tl-tab="papers">Papers</button><button data-tl-tab="stats">Statistics</button><button data-tl-tab="reviewers">Reviewers</button>
-      <span class="spacer"></span><span id="tlRead" class="small muted" style="align-self:center"></span><button id="tlStop" class="hidden link small">Stop</button></div>
+      <span class="spacer"></span><span id="tlRead" class="small muted" style="align-self:center"></span><button id="tlStop" class="hidden link small">Stop</button>
+      <button id="tlCsv" class="small" title="Save what this tab shows as a CSV file in Downloads">Export CSV</button></div>
     <div class="row small" id="tlFilters" style="margin:4px 0 8px; gap:12px">
       <label class="inline">Show <select id="tlShow"><option value="all">All papers</option><option value="open">Open</option><option value="done">Decided</option></select></label>
       <label class="inline">Period <select id="tlSpan"><option value="0">Everything</option><option value="365">Last 12 months</option><option value="730">Last 2 years</option><option value="1095">Last 3 years</option></select></label>
@@ -3456,13 +3989,19 @@ async function timelineForm() {
       <div class="small muted" style="margin-top:4px">Click a paper for its reviewers. The phases of a version: from its submission to the second reviewer agreeing, then to the last review in, then to the decision. Dates come from each paper's Log on PaperPlaza; until it is read, from the review list.</div>`;
     for (const r of document.querySelectorAll("[data-tl-paper]")) r.onclick = () => { const id = r.dataset.tlPaper; expanded.has(id) ? expanded.delete(id) : expanded.add(id); draw(); };
   };
-  const drawStats = (ms) => {
+  // The statistics: the rows of days (median, middle half) by year of
+  // submission, then the decisions' wordings by round. Shared by the table
+  // and its CSV.
+  const statsOf = (ms) => {
     const years = [...new Set(ms.map((m) => m.start.slice(0, 4)))].sort();
     const cols = [...years, "All"];
     const pick = (y) => ms.filter((m) => y === "All" || m.start.startsWith(y));
     const lanesOf = (y) => pick(y).flatMap((m) => m.lanes);
+    const rounds = Math.max(2, ...ms.map((m) => m.decisions.length));
+    const nth = (n) => (y) => pick(y).map((m) => (m.decisions.length >= n ? tlDays(m.start, m.decisions[n - 1].date) : null));
     const rowsDef = [
-      ["Submission → first decision", (y) => pick(y).map((m) => (m.decisions.length ? tlDays(m.start, m.decisions[0].date) : null))],
+      ["Submission → first decision", nth(1)],
+      ...Array.from({ length: rounds - 1 }, (_, i) => [`Submission → decision ${i + 2}`, nth(i + 2)]),
       ["Submission → final decision (papers decided)", (y) => pick(y).filter((m) => !m.open && m.decisions.length).map((m) => tlDays(m.start, m.decisions[m.decisions.length - 1].date))],
       ["Submission → forwarded to the publisher", (y) => pick(y).map((m) => (m.forwarded ? tlDays(m.start, m.forwarded) : null))],
       ["Acceptance → forwarded to the publisher", (y) => pick(y).map((m) => (m.forwarded && m.accepted ? tlDays(m.decisions[m.decisions.length - 1].date, m.forwarded) : null))],
@@ -3475,27 +4014,90 @@ async function timelineForm() {
       ["Days after the due date (negative: early)", (y) => lanesOf(y).map((l) => (l.got && l.due ? tlDays(l.due, l.got) : null))],
       ["Requests per version", (y) => pick(y).flatMap((m) => m.stats.map((s) => s.requests))],
     ];
-    const cell = (q) => (q ? `<strong>${Math.round(q.med)}</strong> <span class="muted">(${Math.round(q.q1)}–${Math.round(q.q3)}, n=${q.n})</span>` : `<span class="muted">–</span>`);
-    const pct = (y) => {
+    const days = rowsDef.map(([t, f]) => ({ t, q: cols.map((c) => tlQuart(f(c))) }));
+    const share = (y) => {
       const L = lanesOf(y).filter((l) => !l.open || l.acc), n = L.length;
-      if (!n) return `<span class="muted">–</span>`;
-      const a = L.filter((l) => l.acc || l.got).length, d = L.filter((l) => l.dec).length, u = L.filter((l) => l.can && !l.acc && !l.dec).length;
-      return `${Math.round((100 * a) / n)}% / ${Math.round((100 * d) / n)}% / ${Math.round((100 * u) / n)}% <span class="muted">(n=${n})</span>`;
+      return { n, a: L.filter((l) => l.acc || l.got).length, d: L.filter((l) => l.dec).length, u: L.filter((l) => l.can && !l.acc && !l.dec).length };
     };
-    const onTime = (y) => { const L = lanesOf(y).filter((l) => l.got && l.due); return L.length ? `${Math.round((100 * L.filter((l) => l.got <= l.due).length) / L.length)}% <span class="muted">(n=${L.length})</span>` : `<span class="muted">–</span>`; };
-    $("tlBody").innerHTML = `<div class="small muted" style="margin-bottom:6px">Days: median (middle half of the values, number of values), by year of submission. ${ms.length} paper(s) as filtered above.</div>
-      <table class="tl-stats"><thead><tr><th></th>${cols.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>
-      ${rowsDef.map(([t, f]) => `<tr><td>${t}</td>${cols.map((c) => `<td>${cell(tlQuart(f(c)))}</td>`).join("")}</tr>`).join("")}
-      <tr><td>Invitations agreed / declined / unanswered</td>${cols.map((c) => `<td>${pct(c)}</td>`).join("")}</tr>
-      <tr><td>Reviews received by the due date</td>${cols.map((c) => `<td>${onTime(c)}</td>`).join("")}</tr>
-      </tbody></table>`;
+    const onTime = (y) => { const L = lanesOf(y).filter((l) => l.got && l.due); return { n: L.length, k: L.filter((l) => l.got <= l.due).length }; };
+    // Decisions as PaperPlaza words them (without the code in brackets), by
+    // round: the first decision, the second, …, the last ones together, and
+    // the final decision of the papers decided.
+    const R = Math.min(rounds, 3);
+    const roundCols = [...Array.from({ length: R }, (_, i) => (i === R - 1 && rounds > R ? `Decision ${R}+` : `Decision ${i + 1}`)), "Final (papers decided)"];
+    const wording = (t) => (t || "").replace(/\s*\[[^\]]*\]\s*$/, "").trim() || "(no wording)";
+    const inRound = (i) => (i === R ? ms.filter((m) => !m.open && m.decisions.length).map((m) => m.decisions[m.decisions.length - 1])
+      : ms.flatMap((m) => (i === R - 1 ? m.decisions.slice(i) : m.decisions.slice(i, i + 1))));
+    const per = roundCols.map((_, i) => { const c = new Map(); for (const d of inRound(i)) c.set(wording(d.text), (c.get(wording(d.text)) || 0) + 1); return c; });
+    const words = [...new Set(per.flatMap((c) => [...c.keys()]))].sort((a, b) => per.reduce((s, c) => s + (c.get(b) || 0), 0) - per.reduce((s, c) => s + (c.get(a) || 0), 0));
+    const totals = per.map((c) => [...c.values()].reduce((a, b) => a + b, 0));
+    return { cols, days, share: cols.map(share), onTime: cols.map(onTime), roundCols, words, per, totals };
   };
-  const drawReviewers = () => {
+  const drawStats = (ms) => {
+    const S2 = statsOf(ms), pc = (k, n) => Math.round((100 * k) / n);
+    const cell = (q) => (q ? `<strong>${Math.round(q.med)}</strong> <span class="muted">(${Math.round(q.q1)}–${Math.round(q.q3)}, n=${q.n})</span>` : `<span class="muted">–</span>`);
+    const dash = `<span class="muted">–</span>`;
+    const head = (cs) => `<thead><tr><th></th>${cs.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>`;
+    $("tlBody").innerHTML = `<div class="small muted" style="margin-bottom:6px">Days: median (middle half of the values, number of values), by year of submission. ${ms.length} paper(s) as filtered above.</div>
+      <table class="tl-stats">${head(S2.cols)}<tbody>
+      ${S2.days.map((r) => `<tr><td>${r.t}</td>${r.q.map((q) => `<td>${cell(q)}</td>`).join("")}</tr>`).join("")}
+      <tr><td>Invitations agreed / declined / unanswered</td>${S2.share.map((x) => `<td>${x.n ? `${pc(x.a, x.n)}% / ${pc(x.d, x.n)}% / ${pc(x.u, x.n)}% <span class="muted">(n=${x.n})</span>` : dash}</td>`).join("")}</tr>
+      <tr><td>Reviews received by the due date</td>${S2.onTime.map((x) => `<td>${x.n ? `${pc(x.k, x.n)}% <span class="muted">(n=${x.n})</span>` : dash}</td>`).join("")}</tr>
+      </tbody></table>
+      <h3 style="margin:18px 0 4px">Decisions</h3>
+      <div class="small muted" style="margin-bottom:6px">How many decisions of each kind (and their share), by round, as PaperPlaza words them. Interim decisions count as a round. Read the papers' Logs (Papers tab) for every decision.</div>
+      ${S2.words.length ? `<table class="tl-stats">${head(S2.roundCols)}<tbody>
+        ${S2.words.map((w) => `<tr><td>${esc(w)}</td>${S2.per.map((c, i) => `<td>${c.get(w) ? `<strong>${c.get(w)}</strong> <span class="muted">(${pc(c.get(w), S2.totals[i])}%)</span>` : dash}</td>`).join("")}</tr>`).join("")}
+        <tr><td class="muted">All</td>${S2.totals.map((n) => `<td class="muted">${n || "–"}</td>`).join("")}</tr></tbody></table>`
+      : `<div class="card muted small">No decision known yet.</div>`}`;
+  };
+  // CSV of what the open tab shows.
+  const exportCsv = async (ms) => {
+    const r1 = (v) => (v === null || v === undefined ? "" : Math.round(v * 10) / 10);
+    let rows, name;
+    if (tab === "stats") {
+      const S2 = statsOf(ms);
+      rows = [["Table", "Measure", "Column", "Median days", "Lower quartile", "Upper quartile", "Count", "Share %"]];
+      for (const r of S2.days) r.q.forEach((q, i) => rows.push(["Days", r.t, S2.cols[i], q ? r1(q.med) : "", q ? r1(q.q1) : "", q ? r1(q.q3) : "", q ? q.n : 0, ""]));
+      S2.share.forEach((x, i) => { for (const [k, t] of [["a", "agreed"], ["d", "declined"], ["u", "unanswered"]]) rows.push(["Invitations", t, S2.cols[i], "", "", "", x[k], x.n ? r1((100 * x[k]) / x.n) : ""]); });
+      S2.onTime.forEach((x, i) => rows.push(["Reviews", "received by the due date", S2.cols[i], "", "", "", x.k, x.n ? r1((100 * x.k) / x.n) : ""]));
+      for (const w of S2.words) S2.per.forEach((c, i) => rows.push(["Decisions", w, S2.roundCols[i], "", "", "", c.get(w) || 0, S2.totals[i] ? r1((100 * (c.get(w) || 0)) / S2.totals[i]) : ""]));
+      name = "statistics";
+    } else if (tab === "reviewers") {
+      rows = [["Reviewer", "PIN", "Grade", "Requests", "Answers in (median days)", "Unanswered", "Declined", "Received", "Open", "On time %", "Review time (median days)", "Days late (median)", "Reminders per review", "Extended", "Last request", "Marks"]];
+      for (const x of reviewerRows()) {
+        const c = x.record, m = markOf(S.site, x.pin);
+        rows.push([x.name, x.pin, c.grade || "", c.requests, r1(c.median_days_to_answer), c.unanswered, c.declined, c.received, c.open, c.on_time_share == null ? "" : Math.round(100 * c.on_time_share),
+          r1(c.median_days_to_review), r1(c.median_days_late), r1(c.avg_reminders), c.extended, c.last_requested || "", m ? m.m.tags.join("; ") : ""]);
+      }
+      name = "reviewers";
+    } else {
+      const most = Math.max(1, ...ms.map((m) => m.decisions.length));
+      rows = [["Paper", "Title", "Status", "Submitted", "Versions", ...Array.from({ length: most }, (_, i) => [`Decision ${i + 1}`, `Decision ${i + 1} date`, `Days to decision ${i + 1}`]).flat(),
+        "Final manuscript", "Forwarded to the publisher", "Days to the publisher", "Requests", "Reviews received"]];
+      for (const m of ms) {
+        const d = Array.from({ length: most }, (_, i) => { const x = m.decisions[i]; return x ? [x.text, x.date, tlDays(m.start, x.date)] : ["", "", ""]; }).flat();
+        rows.push([m.p.number, m.p.title, m.p.status || "", m.start, m.versions.length, ...d, m.finalMs || "", m.forwarded || "", m.forwarded ? tlDays(m.start, m.forwarded) : "",
+          m.stats.reduce((a, s) => a + s.requests, 0), m.lanes.filter((l) => l.got).length]);
+      }
+      name = "papers";
+    }
+    try { await saveCsv(`Docket timeline ${name} ${(S.journal && S.journal.code) || ""} ${now}.csv`.replace(/\s+/g, " "), rows); } catch (e) { say(e.message); }
+  };
+  // Suggested, never set by itself: "Non-responsive" for those who left
+  // SUGGEST_UNANSWERED or more requests unanswered.
+  const SUGGEST_UNANSWERED = 3, NR = "Non-responsive";
+  const suggest = (x) => x.record.unanswered >= SUGGEST_UNANSWERED && marks.tags.some((t) => t.name === NR) && !(markOf(S.site, x.pin) || { m: { tags: [] } }).m.tags.includes(NR);
+  const reviewerRows = () => {
     const q = $("tlQ").value.trim().toLowerCase();
     const list = (T.reviewers || []).filter((x) => x.record.requests > 0 && (!q || x.name.toLowerCase().includes(q) || x.pin.includes(q)));
-    const r1 = (v, d = 0) => (v === null || v === undefined ? "" : (+v).toFixed(d));
-    const COLS = [
-      ["name", "Reviewer", (x) => esc(x.name) + ` <span class="muted">${esc(x.pin)}</span>`, (x) => x.name.toLowerCase()],
+    const col = REV_COLS.find((c) => c[0] === sortKey) || REV_COLS[2];
+    return list.sort((a, b) => { const va = col[3](a), vb = col[3](b); return (va < vb ? -1 : va > vb ? 1 : 0) * sortDir; });
+  };
+  const r1 = (v, d = 0) => (v === null || v === undefined ? "" : (+v).toFixed(d));
+  const REV_COLS = [
+      ["name", "Reviewer", (x) => esc(x.name) + ` <span class="muted">${esc(x.pin)}</span>${markChips(markOf(S.site, x.pin))}`
+        + (suggest(x) ? ` <button class="link small" data-suggest="${esc(x.pin)}" title="${x.record.unanswered} requests left unanswered. Click to mark them; nothing is set until you save.">suggest: ${NR}</button>` : ""), (x) => x.name.toLowerCase()],
       ["grade", "Grade", (x) => (x.record.grade ? `<strong class="tl-grade g${x.record.grade}">${x.record.grade}</strong>` : `<span class="muted" title="Too little seen">–</span>`), (x) => x.record.score ?? -1],
       ["requests", "Requests", (x) => x.record.requests, (x) => x.record.requests],
       ["answer", "Answers in (days)", (x) => r1(x.record.median_days_to_answer), (x) => x.record.median_days_to_answer ?? 1e9],
@@ -3503,23 +4105,35 @@ async function timelineForm() {
       ["declined", "Declined", (x) => x.record.declined || "", (x) => x.record.declined],
       ["received", "Received", (x) => x.record.received || "", (x) => x.record.received],
       ["ontime", "On time", (x) => (x.record.on_time_share === null || x.record.on_time_share === undefined ? "" : `${Math.round(100 * x.record.on_time_share)}% <span class="muted">(${x.record.timed})</span>`), (x) => x.record.on_time_share ?? -1],
+      ["revtime", "Review time (median days)", (x) => r1(x.record.median_days_to_review), (x) => x.record.median_days_to_review ?? 1e9],
       ["late", "Days late (median)", (x) => r1(x.record.median_days_late), (x) => x.record.median_days_late ?? -1e9],
       ["rem", "Reminders / review", (x) => r1(x.record.avg_reminders, 1), (x) => x.record.avg_reminders ?? -1],
       ["ext", "Extended", (x) => x.record.extended || "", (x) => x.record.extended],
+      ["last", "Last asked", (x) => (x.record.last_requested ? fmt(x.record.last_requested) : ""), (x) => x.record.last_requested || ""],
     ];
-    const col = COLS.find((c) => c[0] === sortKey) || COLS[2];
-    list.sort((a, b) => { const va = col[3](a), vb = col[3](b); return (va < vb ? -1 : va > vb ? 1 : 0) * sortDir; });
-    $("tlBody").innerHTML = `<div class="small muted" style="margin-bottom:6px">${list.length} reviewer(s) seen on this site, every journal. Click a column to sort.
+  const drawReviewers = () => {
+    const COLS = REV_COLS, list = reviewerRows();
+    const nSuggest = list.filter(suggest).length;
+    $("tlBody").innerHTML = `<div class="small muted" style="margin-bottom:6px">${list.length} reviewer(s) seen on this site, every journal. Click a column to sort; right-click a reviewer to mark them.
+        ${nSuggest ? `<strong>${nSuggest}</strong> left ${SUGGEST_UNANSWERED} or more requests unanswered: “suggest: ${NR}” marks them if you agree.` : ""}
         Grade: A (best) to E, from the share of reviews on time (weight 4), the days to answer a request (2.5: 2 days or less is best, 14 or more worst),
         requests not left unanswered (2) and reminders per review (1.5: none is best, 3 or more worst). Shown once two requests are finished.</div>
       <table class="tl-stats tl-rev"><thead><tr>${COLS.map((c) => `<th data-tl-sort="${c[0]}">${c[1]}${c[0] === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
-      <tbody>${list.map((x) => `<tr>${COLS.map((c) => `<td>${c[2](x)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
-    for (const th of document.querySelectorAll("[data-tl-sort]")) th.onclick = () => { const k = th.dataset.tlSort; sortDir = k === sortKey ? -sortDir : k === "name" || k === "answer" ? 1 : -1; sortKey = k; draw(); };
+      <tbody>${list.map((x) => `<tr data-tlpin="${esc(x.pin)}">${COLS.map((c) => `<td>${c[2](x)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    const nameOf = (pin) => (list.find((x) => x.pin === pin) || {}).name || "";
+    for (const tr of document.querySelectorAll("[data-tlpin]")) tr.oncontextmenu = (e) => {
+      const pin = tr.dataset.tlpin;
+      openMenu(e, [...markItems(markOf(S.site, pin)), markAction(S.site, pin, nameOf(pin), "")]);
+    };
+    for (const b of document.querySelectorAll("[data-suggest]")) b.onclick = () => markForm(S.site, b.dataset.suggest, nameOf(b.dataset.suggest), "", [NR]);
+    for (const th of document.querySelectorAll("[data-tl-sort]")) th.onclick = () => { const k = th.dataset.tlSort; sortDir = k === sortKey ? -sortDir : ["name", "answer", "revtime"].includes(k) ? 1 : -1; sortKey = k; draw(); };
   };
   for (const b of document.querySelectorAll("[data-tl-tab]")) b.onclick = () => { tab = b.dataset.tlTab; draw(); };
   $("tlShow").onchange = draw; $("tlSpan").onchange = draw; $("tlQ").oninput = draw;
+  $("tlCsv").onclick = () => exportCsv(model());
   $("tlExpand").onclick = () => { const all = model().map((m) => m.p.id); const shut = all.some((id) => !expanded.has(id)); for (const id of all) shut ? expanded.add(id) : expanded.delete(id); $("tlExpand").textContent = shut ? "Hide the reviewers" : "Show every reviewer"; draw(); };
   window.addEventListener("resize", () => { if (dlg.open && $("tlBody")) draw(); });
+  window.onMarks = () => { if (dlg.open && $("tlBody")) draw(); };
   draw();
   // The Logs not read yet (or out of date), one paper at a time; Stop keeps what was read.
   const todo = (T.to_read || []).filter((id) => papers.some((p) => p.id === id));
@@ -4243,6 +4857,7 @@ async function bootView() {
   papers = j.papers || []; reviews = j.reviews || []; assignments = j.assignments || [];
   folded = new Set(j.folded || []);
   await loadSchedules();
+  await loadMarks();
   dlg.addEventListener("close", () => {
     // The main window then reads this paper's reviewers again.
     if (VIEW === "picker") tell("paper-closed", PARAMS.get("paper"));
@@ -4264,7 +4879,11 @@ async function bootView() {
     settings: () => settingsForm(PARAMS.get("tab") || ""),
     site: () => siteForm(PARAMS.get("kind"), ids),
     calendar: () => calendarForm(),
+    marks: () => marksForm(),
     timeline: () => timelineForm(),
+    today: () => todayForm(),
+    search: () => searchForm(),
+    ack: () => ackForm(),
     decision: () => decisionForm(PARAMS.get("paper")),
     history: () => historyForm(PARAMS.get("paper"), { sub: PARAMS.get("sub") || "", ver: PARAMS.get("ver") || "" }),
     revision: () => revisionForm(PARAMS.get("paper")),

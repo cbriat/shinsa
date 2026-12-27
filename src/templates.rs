@@ -130,7 +130,7 @@ impl Templates {
                 t(
                     "Deadline extended",
                     "%journal %paper: review deadline extended",
-                    "Dear %reviewerfirstname,\n\nAs requested, the deadline of your review of the paper %paper, “%title”, is now %deadline.\n\nThank you very much for your help.\n\nBest regards,\n%signature",
+                    "Dear %reviewerfirstname,\n\nThe deadline of your review of the paper %paper, “%title”, has been extended to %deadline.\n\nThank you very much for your help.\n\nBest regards,\n%signature",
                 ),
                 t(
                     "Review no longer needed",

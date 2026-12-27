@@ -13,6 +13,10 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+/// Replay servers (by base address) acting as if the session were lost:
+/// every page but the login answers with the start page, until logging in again.
+static LOST: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 /// `$DOCKET_CAPTURES/expected.json`.
 fn expected() -> &'static Value {
     static EXPECTED: OnceLock<Value> = OnceLock::new();
@@ -87,7 +91,13 @@ pub(crate) fn serve(dir: String) -> (String, Arc<Mutex<Vec<Seen>>>) {
                 .map(str::to_string)
                 .or_else(|| multipart_value(&text, "Command"))
                 .unwrap_or_default();
+            let login = path.ends_with("/conferences/scripts/start.pl") || path.ends_with("/conferences/scripts/login.pl");
+            if login && cmd == "Login.x" && path.ends_with("/login.pl") {
+                LOST.lock().unwrap().retain(|b| b != &base2);
+            }
+            let lost = !login && LOST.lock().unwrap().contains(&base2);
             let file = match (path.as_str(), cmd.as_str()) {
+                _ if lost => "START",
                 (_, c) if named.contains_key(c) => named[c].as_str(),
                 (p, c) if p.ends_with("/mngdelegate.pl") && delegate.contains_key(c) => delegate[c].as_str(),
                 (p, _) if p.ends_with("/conferences/scripts/start.pl") && rq.method().as_str() == "GET" => "START",
@@ -95,6 +105,8 @@ pub(crate) fn serve(dir: String) -> (String, Arc<Mutex<Vec<Seen>>>) {
                 (p, "Login.x") if p.ends_with("/conferences/scripts/login.pl") => "Access page.html",
                 // A second journal (L-CSS) answered with the same pages, for the "All journals" list.
                 (p, _) if p.contains("/journals/tac/scripts/login.pl?PIN=") || p.contains("/journals/cssl/scripts/login.pl?PIN=") => "IEEE-TAC Access Page.html",
+                // Other journals: an Access page (with the menu) without a role.
+                (p, _) if p.contains("/journals/") && p.contains("/scripts/login.pl?PIN=") => "NOROLE",
                 (_, "AccessReviewerspace") => "Reviewer's Workspace.html",
                 (p, "" | "Next") if p.ends_with("/reviewerspace.pl") => {
                     if text.contains("ShowAll=ON") { "Reviewer's Workspace 2.html" } else { "Reviewer's Workspace.html" }
@@ -138,6 +150,7 @@ pub(crate) fn serve(dir: String) -> (String, Arc<Mutex<Vec<Seen>>>) {
                 "AJAX" => "2026-11-03 10:00:00&October 13, 2026".to_string(),
                 "VERSION" => "None found".to_string(),
                 "NOTFOUND" => "<html><title>Not found</title></html>".to_string(),
+                "NOROLE" => r#"<html><title>Access</title><body><form method="POST" action="/x"><a href="javascript:command('Logout')">Log out</a></form></body></html>"#.to_string(),
                 f => {
                     let bytes = std::fs::read(format!("{dir}/{f}")).unwrap();
                     encoding_rs::WINDOWS_1252.decode(&bytes).0.into_owned()
@@ -315,6 +328,32 @@ fn replay() {
 }
 
 /// Viewer mode: pages can be read, but no change ever leaves the client.
+/// After the session is lost (the site answers with its start page, which
+/// has neither the login form nor the menu), Docket logs in again and returns
+/// to the workspace, also when a step on the way had failed.
+#[test]
+#[ignore]
+fn lost_session() {
+    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let (base, _) = serve(dir);
+    let mut s = editor(&base, false);
+    let n = s.load_papers(false).unwrap().len();
+
+    LOST.lock().unwrap().push(base.clone());
+    let e = s.enter_journal("tac").unwrap_err();
+    assert!(e.downcast_ref::<crate::papercept::SessionExpired>().is_some(), "{e:#}");
+    assert_eq!(s.with_relogin(|x| x.load_papers(false)).unwrap().len(), n);
+    assert!(s.role.as_ref().is_some_and(|r| r.kind == RoleKind::Editor));
+
+    // Lost while opening the journal again: the role is not lost with it.
+    LOST.lock().unwrap().push(base.clone());
+    s.role = None;
+    assert!(s.enter_journal("tac").is_err());
+    s.with_relogin(|x| x.resume()).unwrap();
+    assert!(s.role.as_ref().is_some_and(|r| r.kind == RoleKind::Editor));
+    assert_eq!(s.load_papers(false).unwrap().len(), n);
+}
+
 #[test]
 #[ignore]
 fn viewer_mode() {

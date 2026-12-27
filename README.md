@@ -38,6 +38,17 @@ your own account, on the same pages you use in the browser.
   events from the Calendar app, a date picker that shows them wherever you
   choose a date, a calendar beside messages to look up and insert dates, and
   the deadlines as a calendar file (.ics) for any calendar app.
+- **Needs you today** (⇧⌘T): one list, across every journal and site, of
+  papers ready for a decision, overdue reviews, invitations without an
+  answer, papers short of reviewers and your own reviews due soon.
+- **Timeline and statistics** (⇧⌘L): each paper from submission to its
+  decisions, the days to each decision round, decision outcomes, the
+  reviewers' answer and review times, every reviewer's measures; CSV export.
+- **Search stored data** (⇧⌘F): titles, abstracts, keywords, reviewers'
+  names, your memos and marks, across every list Docket has kept, and (if
+  you turn it on) the reviews and letters you opened.
+- **Reviewer acknowledgements**: who sent you a review in a year, by
+  journal, and a proof of review for one of them.
 - **Settings** (⌘,): automation pause, check interval and sending hours,
   open at login, notifications, defaults, and an activity log of everything
   Docket sent by itself.
@@ -237,11 +248,19 @@ the time up to the next version is hatched). Click a paper for a line per
 reviewer: asked, confirmation requests, agreed or declined, due date (and
 the first one if extended), review reminders, received (red when late). Tick *Papers with any status* first to include
 past papers. *Statistics* gives the median days (and the middle half) from
-submission to the first and the final decision and to the publisher, from
-acceptance to the publisher, of each phase, the reviewers' answers and review times, lateness, invitations
+submission to the first decision, to the second, third (and so on) and to the
+final decision, to the publisher, from acceptance to the publisher, of each
+phase, the reviewers' answers and review times, lateness, invitations
 agreed, declined or unanswered and requests per version, by year of
-submission. *Reviewers* lists every reviewer seen on the site, every
-journal, with their measures and grade, sorted by any column.
+submission. Below it, *Decisions* counts each kind of decision (as
+PaperPlaza words it, e.g. "Accepted without changes as Technical Note") at
+the first, second and later decisions and as the final decision, with its
+share; interim decisions ("Returned to author - for clarification") count as
+a round. *Reviewers* lists every reviewer seen on the site, every journal,
+with their measures and grade (also the median review time, from agreeing to
+the review, and when they were last asked), sorted by any column. *Export
+CSV* saves what the open tab shows (Papers: one row per paper with each
+decision, its date and the days to it) in Downloads.
 
 For the dates, the window reads each paper's Log page from PaperPlaza, one
 paper after the other while you look (*Stop* keeps what was read). A Log is
@@ -323,7 +342,12 @@ that page can be chosen.
 ### Cancel and extend
 
 - **Cancel review requests**: Docket reads the status back to confirm each
-  cancellation. No cancellation notice is sent (see *Limitations*).
+  cancellation. Nothing is e-mailed unless you tick *E-mail the reviewers
+  that the request is canceled* (unticked each time): then, after each
+  cancellation that works, a message goes through *Contact the reviewer*,
+  from the template “Review no longer needed” or another one, shown in the
+  preview first. PaperPlaza's own *Send review cancellation notice* is not
+  used (see *Limitations*).
 - **Extend deadlines** by one of the site's extensions (1, 3, 7, 10, 14, 21
   or 28 days), or **until a date** you click on the calendar, which shows
   your events and the other deadlines of each day. PaperPlaza only offers
@@ -334,6 +358,14 @@ that page can be chosen.
   it; if the site does not move the deadline as expected, it stops and says
   where the deadline is. Reviews already due on or after the date are
   skipped, and the date can be at most 120 days after the current one.
+- **Tell the reviewers about the new deadline** (a tick box in the Extend
+  window, ticked at first if you choose so in *Settings → Messages*): after
+  each extension that works, Docket sends a message through PaperPlaza's
+  *Contact the reviewer*, like *Message…*, from the template “Deadline
+  extended” or another one. `%deadline` is the new due date PaperPlaza
+  answers; the preview shows each message with the expected date first. If
+  an extension fails, no message is sent; if the message fails, the result
+  says the deadline was extended but the reviewer was not told.
 
 Canceled and received reviews are skipped.
 
@@ -352,8 +384,16 @@ Canceled and received reviews are skipped.
   from 0 to 100, computed on your computer (nothing is sent anywhere). 70%
   comes from the paper's keywords they share (rare keywords count more) and
   30% from words shared between the paper's title, keywords and abstract and
-  their keywords. The reasons are shown. Possible conflicts of interest (an
-  author, or the same affiliation as an author) are flagged and listed last.
+  their keywords. Your reviewer marks and the timeliness grade then move a
+  name up or down: 12 points for each tag set to rank higher or lower (at
+  most 20 either way; *Excellent* higher, *Non-responsive*, *Superficial
+  reviews* and *Too slow* lower at first) and 8 or 4 points for a grade of A
+  or B (−4 or −8 for D or E). The reasons are shown. Possible conflicts of
+  interest (an author, or the same affiliation as an author) are flagged and
+  listed last. Under each name: how many reviews they have open with you and
+  when you last asked them, on every site (orange when automatic
+  invitations would pass over them, see *Busy reviewers* below); adding such
+  a name asks first.
   Filter by name, affiliation, keyword or PIN. *PIN from* keeps only people
   with that PIN or a higher one: PINs are given in order of registration, so
   a high PIN usually means a younger researcher. *Title* keeps only people
@@ -376,6 +416,41 @@ Canceled and received reviews are skipped.
   People not yet on your Reviewers list are added to it first. Each
   invitation is confirmed by finding the reviewer on the paper's *Manage
   Reviews* page.
+
+### Reviewer marks
+
+Your own tags and a note on a reviewer: *Retired*, *Deceased*,
+*Non-responsive*, *Superficial reviews*, *Too slow*, *Excellent* to start
+with (Reviews → Reviewer Marks… → *Edit the tags…* to rename, add, remove or
+recolour them). Kept only on this computer and in a settings export; never
+sent to any site.
+
+- **Mark a reviewer**: right-click them → *Mark reviewer…* in the main table,
+  the reviewer picker or the Timeline's Reviewers tab. The tags then show
+  after their name in the table, the picker and the reviews window.
+- **“Do not invite” tags** (Retired and Deceased at first): the picker hides
+  those reviewers (*show the N marked “do not invite”* brings them back),
+  *Add the N who sent a review* leaves them out, adding one asks first, and
+  automatic invitations skip them (and take them back if the mark changes).
+  Other tags are warnings only.
+- **Across sites**: a mark belongs to a PIN of one site, so it holds in all
+  its journals and conferences. Your Reviewers list on *Request a Review*
+  shows each person's ORCID: through it, a mark follows the person to their
+  PIN on another site (shown with ⇄). Two PINs of one site with the same
+  ORCID are not linked by themselves (the sites hold some wrong ORCIDs, even
+  between different people): they are listed under *Duplicate PINs*.
+- **Ranking**: each tag can rank the reviewer higher or lower in Find
+  reviewers (*Edit the tags…*); the reason is shown under the name.
+- **Duplicate PINs**: *Possible duplicates…* lists two PINs of one site with
+  the same ORCID or e-mail, among the Reviewers lists and PIN lookups read.
+  *Same person* keeps the first PIN's mark (the second one's tags and note
+  join it); their track record, load and acknowledgements then count both.
+  *Not the same* stops suggesting the pair. PaperPlaza is not changed.
+- **Suggestion**: in the Timeline's Reviewers tab, someone who left 3 or more
+  requests unanswered gets *suggest: Non-responsive*. Nothing is set until
+  you save the mark.
+- **Reviews → Reviewer Marks…** (or Settings → Invitations) lists everyone
+  you marked, with a filter by name, tag or note.
 
 ### Automatic invitations
 
@@ -520,6 +595,48 @@ menu also lists PaperPlaza's letters of the open journal (thanks, confirmation
 request, reminder). They are read from the site once and converted to Docket's
 placeholders, with the paper's details added at the end.
 
+### Needs you today
+
+*Today* in the header (or Window → *Needs You Today* ⇧⌘T) lists, across
+every journal and site, what calls for you, from the open list and the
+stored copies of the others (nothing is read anew; each line says how old
+its list is):
+
+- **Ready for a decision**: papers under review or waiting for a decision
+  whose current version has all its reviews in (at least the number of
+  reviewers needed, Settings → Invitations).
+- **Overdue reviews**, with how late and the reminders so far.
+- **Your own reviews**: invitations to answer, and reviews due within a week
+  or overdue.
+- **Invitations without an answer** for longer than the days set in Settings
+  → Invitations (7 when that option is off).
+- **Papers short of reviewers**: fewer agreed than needed, with the
+  invitations still waiting and whether automatic invitations are running.
+
+Right-click a line of the open journal for its usual menu (remind, extend,
+message…); a line of another journal or site offers to open it in the main
+window. With the stored copy turned off, only the open list is used.
+
+### Search stored data
+
+*Search* in the header (or Window → *Search Stored Data* ⇧⌘F) finds words
+(all of them) in what Docket keeps on this computer: the papers of every
+list it stored (number, title, authors, keywords, abstract, the reviewers'
+names), your own reviews, your memos, your reviewer marks, what Docket sent
+by itself and, if you turned it on, the reviews and letters you opened (see
+*Reviews and letters kept for searching*). Nothing is sent to the sites. Right-click a result for its
+usual menu or to open its journal.
+
+### Reviewer acknowledgements
+
+Reviews → *Reviewer Acknowledgements…* lists the reviewers who sent you a
+review in a year (by the day it was received), by site and journal, with how
+many and when, from what Docket has seen since it was installed. Filter by
+journal or name, *Copy the names* (for a journal's thank-you list), or
+*Export CSV*. Right-click a name → *Proof of review…* writes a short
+certificate (journal, year, how many reviews and when, your signature) to
+edit, copy or save as a text file in Downloads; it is sent nowhere.
+
 ### Calendar
 
 *Calendar* in the header, Window → Calendar (⇧⌘K) or the menu-bar icon
@@ -557,11 +674,24 @@ Docket → *Settings…* ⌘, (or the menu-bar icon, or *Settings* in the browse
 - **General**: Dock icon; open Docket at login in the menu bar (Docket.app
   only; it then logs in with the saved password); which notifications to
   show (invitations, site notes, problems, reviews received, overdue, papers
-  ready for a decision, your own reviews as a reviewer); how the table opens.
+  ready for a decision, your own reviews as a reviewer); new releases (once
+  a day Docket asks github.com for the latest release, with nothing but its
+  name and version, and a line at the top links to a newer one; *Not now*
+  hides it until the next release; nothing is downloaded or installed); how
+  the table opens.
 - **Automation**: pause everything automatic; check every 15, 30 or 60
   minutes; send only between set hours and/or on weekdays (what is held back
-  goes at the next allowed check); site notes (above).
-- **Invitations**: starting values of new automatic invitations.
+  goes at the next allowed check); **away** from one date to another (nothing
+  automatic is sent; reminders and confirmations that fall due meanwhile go
+  out at the first check after the last day; notifications go on); site
+  notes (above).
+- **Invitations**: starting values of new automatic invitations; **busy
+  reviewers**: automatic invitations pass over someone who already has N
+  open reviews with you, or was asked in the last N days (both off at
+  first), and take them back once it no longer holds (the schedule's log
+  says so). Counted on every site, one person's PINs linked by their ORCID
+  or because you said they are the same person. Open requests not seen for
+  45 days (their paper left your workspace) no longer count.
 - **Messages**: signature and templates; Cc and options new messages start
   with; the calendar beside messages (on or off).
 - **Accounts & data**: the sites you use, their logins and saved passwords
@@ -587,9 +717,23 @@ it off):
   again* reads it anew.
 - **Abstracts and keywords.**
 
-Review texts and files are never kept. The copy is in the settings folder
+Review texts and files are not part of it (but see *Reviews and letters*
+below). The copy is in the settings folder
 (`site-cache`), not in a settings export. *Forget the stored copy* deletes it,
 and so does turning the option off.
+
+### Reviews and letters kept for searching
+
+Settings → Accounts & data → *Keep the reviews and letters I open, to search
+them* (off unless you turn it on). From then on, each review you read as an
+editor (confidential comments to the editor included), the reviews of papers
+you reviewed (*Read the reviews*), and the decisions, letters, drafts and
+messages of *Past decisions and messages* are kept, and *Search stored data*
+finds words in them; click a result to read it with the words marked.
+Attached files are not kept. Only on this computer (`kept-texts.json` in the
+settings folder), never in a settings export, never sent anywhere. *Forget
+the kept reviews and letters* deletes them, and so does turning the option
+off.
 
 ### Reading reviews and PDFs
 
@@ -720,17 +864,22 @@ into the calendar file (see Calendar).
   - Docket: Settings… ⌘,.
   - File: Export the Table as CSV ⇧⌘E, Export Settings…, Import Settings…,
     and, for PDF windows, Open in Preview ⇧⌘P, Show in Finder ⇧⌘R, Save a
-    Copy to Downloads ⇧⌘S.
+    Copy to Downloads ⇧⌘S; Close Window ⌘W, Close Other Windows ⌥⌘W (all
+    but the main one; a window with unsaved changes asks first).
   - View: status filter, papers with any status (or past reviews), collapse
     or expand all papers, Find ⌘F, Refresh ⌘R, zoom ⌘+ ⌘− ⌘0.
   - Journal: switch journal and role, log out or change site (or use the
     *Site* menu in the header to switch without logging out).
   - Reviews: message ⇧⌘M, extend, cancel or read the selected reviews;
     select the overdue reviews or the unanswered invitations; remind or nudge
-    them; send pending site notes; site notes settings; edit the templates.
+    them; send pending site notes; site notes settings; edit the templates;
+    reviewer marks; reviewer acknowledgements.
   - Invitations: all schedules, run them now, pause or resume them all,
     pause all automation, open one.
-  - Window: Main Window ⌘1, Calendar ⇧⌘K.
+  - Window: Main Window ⌘1, Needs You Today ⇧⌘T, Search Stored Data ⇧⌘F,
+    Calendar ⇧⌘K, Timeline ⇧⌘L, Close Other Windows, and every
+    open window (also listed in the Dock icon's menu). Close Other Windows is
+    in the menu-bar icon's menu too.
 
 While Docket waits for the site (sending, reading a long list), a message
 with a running time covers the window: nothing else can be clicked, and that
@@ -764,6 +913,8 @@ automation on one of them (Settings → Automation), or both will send.
   on 127.0.0.1 and requires a random token.
 - Reviewer recommendations are computed on your computer; no manuscript data
   is sent to other services.
+- Besides the journal sites, Docket only asks github.com once a day for the
+  latest release (Settings → General can turn it off).
 
 ## Where Docket keeps its data
 
@@ -774,10 +925,13 @@ automation on one of them (Settings → Automation), or both will send.
 | Decision templates | `~/Library/Application Support/Docket/decision_templates.json` |
 | Automatic invitations | `~/Library/Application Support/Docket/schedules.json` |
 | Your memos on reviews | `~/Library/Application Support/Docket/memos.json` |
+| Reviewer marks (your tags and notes on reviewers) | `~/Library/Application Support/Docket/reviewer-marks.json` |
 | Review requests seen (track records) | `~/Library/Application Support/Docket/history.json` |
 | Papers' Logs read for the timeline | `~/Library/Application Support/Docket/paper-logs.json` |
 | Stored copy of the sites' lists, Reviewers lists, PIN lookups, abstracts | `~/Library/Application Support/Docket/site-cache/` (Settings → Accounts & data) |
 | Notifications already shown | `~/Library/Application Support/Docket/alerts.json` |
+| Reviews and letters kept for searching (if turned on) | `~/Library/Application Support/Docket/kept-texts.json` |
+| Latest release seen (update check) | `~/Library/Application Support/Docket/update-check.json` |
 | Deadlines for the calendar file | `~/Library/Application Support/Docket/deadlines.json` (the file itself: `~/Downloads/Docket deadlines.ics`) |
 | Site notes: settings, what was sent, notes waiting for approval | `~/Library/Application Support/Docket/notes.json` |
 | Activity log (what Docket sent by itself) | `~/Library/Application Support/Docket/activity.json` |
@@ -811,7 +965,11 @@ Docket behaves like your browser on the same pages. It submits each page's
 own form with the button's command name, echoing the hidden `Fields`, `Hash`,
 `Token` and `RldCtl` values. It encodes text as windows-1252, as the site
 expects, and waits at least 0.4 s between requests. After the site's
-60-minute session timeout it logs in again automatically. Links to other
+60-minute session timeout, or when the session was lost with the internet
+connection (any page without the site's Log out link, when an operation
+starts), it logs in again automatically and returns to the journal and role
+you were in. When the site cannot be reached at all, the message says so; try
+again once the connection is back. Links to other
 sites and e-mail addresses open in your default browser and mail app.
 
 Every feature is built from pages saved from the site; nothing is guessed.
@@ -821,7 +979,8 @@ Features whose pages have not been seen yet are listed below.
 
 Not supported yet, for lack of saved pages:
 
-- sending the cancellation notice after a cancel;
+- PaperPlaza's own cancellation notice after a cancel (Docket can send your
+  message through *Contact the reviewer* instead);
 - PaperPlaza's per-review reminder and thank-you buttons on Review Details
   (Docket uses the site's bulk pages instead);
 - editing the site's letters for site notes (its default letters are sent);

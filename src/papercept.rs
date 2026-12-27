@@ -119,6 +119,17 @@ pub struct Session {
     pub journal: Option<Journal>,
     pub roles: Vec<Role>,
     pub role: Option<Role>,
+    /// The journal and role last entered, so that logging in again after a
+    /// lost connection returns there even if a step on the way failed.
+    last_place: Option<(Journal, Role)>,
+}
+
+/// A page that belongs to a login: every such page offers "Logout". Anything
+/// else (the login form, the start page, a time-out or error page) means the
+/// session is gone. Not for the PIN pop-up pages, which have no menu.
+/// Only checked at the start of an operation (see `nav`).
+fn logged_out(p: &Page) -> bool {
+    p.is_login_form() || !p.has_command("Logout")
 }
 
 impl Session {
@@ -138,6 +149,7 @@ impl Session {
             journal: None,
             roles: Vec::new(),
             role: None,
+            last_place: None,
         })
     }
 
@@ -294,6 +306,7 @@ impl Session {
         self.journal = None;
         self.role = None;
         self.roles.clear();
+        self.last_place = None;
     }
 
     /// Log out on the server so the session token stops working.
@@ -348,7 +361,8 @@ impl Session {
             .ok_or_else(|| anyhow!("journal '{code}' is not on your Access page"))?;
         let referer = self.page.as_ref().map(|p| p.url.clone());
         let p = self.http.get(&j.url, referer.as_deref())?;
-        if p.is_login_form() {
+        if logged_out(&p) {
+            self.page = None;
             return Err(SessionExpired.into());
         }
         let mut roles: Vec<Role> = Vec::new();
@@ -386,7 +400,7 @@ impl Session {
             let j = self.journal.clone().context("no journal is open")?;
             self.enter_journal(&j.code)?;
         }
-        self.cmd(command)?;
+        self.nav(command)?;
         let expected = match role.kind {
             RoleKind::Editor => "/workspace.pl",
             RoleKind::Reviewer => "/reviewerspace.pl",
@@ -394,15 +408,42 @@ impl Session {
         if !self.current()?.form().is_some_and(|f| f.action.ends_with(expected)) {
             bail!("entering '{}' did not open a workspace (got '{}')", role.label, self.current()?.title);
         }
+        if let Some(j) = self.journal.clone() {
+            self.last_place = Some((j, role.clone()));
+        }
         self.role = Some(role);
         Ok(())
     }
 
-    /// Log in again after a timeout and return to the same journal and role.
+    /// The journal and role open, or the ones last entered if a step on the
+    /// way failed (the role only when it belongs to that journal).
+    fn place(&self) -> (Option<Journal>, Option<Role>) {
+        let journal = self.journal.clone().or_else(|| self.last_place.as_ref().map(|p| p.0.clone()));
+        let role = self.role.clone().or_else(|| {
+            self.last_place.as_ref().filter(|p| journal.as_ref().is_some_and(|j| j.code == p.0.code)).map(|p| p.1.clone())
+        });
+        (journal, role)
+    }
+
+    /// If a lost connection left the journal open without its role, enter
+    /// the role last used there again.
+    pub fn resume(&mut self) -> Result<()> {
+        if self.role.is_some() {
+            return Ok(());
+        }
+        if let (Some(j), Some(r)) = self.place() {
+            self.enter_journal(&j.code)?;
+            self.enter_role(&r.command)?;
+        }
+        Ok(())
+    }
+
+    /// Log in again after a timeout or a lost connection and return to the
+    /// same journal and role (the last role entered there, if a step on the
+    /// way to it failed).
     pub fn relogin(&mut self) -> Result<()> {
         let (id, pw) = (self.login_id.clone(), self.password.clone());
-        let journal = self.journal.clone();
-        let role = self.role.clone();
+        let (journal, role) = self.place();
         self.login(&id, &pw)?;
         if let Some(j) = journal {
             self.enter_journal(&j.code)?;
@@ -432,7 +473,10 @@ impl Session {
 
     /// Click `command(cmd)` on the current page.
     fn cmd(&mut self, cmd: &str) -> Result<()> {
-        let page = self.page.as_ref().ok_or_else(|| anyhow!("not logged in"))?;
+        let Some(page) = self.page.as_ref() else {
+            // Lost on an earlier step (time-out, connection): log in again.
+            return Err(if self.password.is_empty() { anyhow!("not logged in") } else { SessionExpired.into() });
+        };
         if !page.has_command(cmd) {
             bail!("'{cmd}' is not available on the page '{}'", page.title);
         }
@@ -446,14 +490,26 @@ impl Session {
         Ok(())
     }
 
+    /// `cmd` for the steps every operation starts with (entering a role,
+    /// going back to the workspace), before anything is sent: a page without
+    /// the menu there means the session is gone, and logging in again and
+    /// starting over is safe.
+    fn nav(&mut self, cmd: &str) -> Result<()> {
+        self.cmd(cmd)?;
+        if self.page.as_ref().is_none_or(logged_out) {
+            self.page = None;
+            return Err(SessionExpired.into());
+        }
+        Ok(())
+    }
+
     fn goto_workspace(&mut self) -> Result<()> {
         let has_menu = self.page.as_ref().is_some_and(|p| p.has_command("Workspace"));
         if has_menu {
-            self.cmd("Workspace")?;
+            self.nav("Workspace")?;
         } else {
             // Unexpected page without the menu: re-enter through the journal Access page.
-            let (journal, role) = (self.journal.clone(), self.role.clone());
-            let (Some(j), Some(r)) = (journal, role) else { bail!("no journal workspace is open") };
+            let (Some(j), Some(r)) = self.place() else { bail!("no journal workspace is open") };
             self.enter_journal(&j.code)?;
             self.enter_role(&r.command)?;
         }
@@ -1990,9 +2046,15 @@ impl Session {
     }
 
     /// Extend the review deadline by `days`, as the "Extend the deadline" box does.
+    #[cfg(test)]
     pub fn extend_deadline(&mut self, r: &Review, days: u32) -> Result<String> {
+        Ok(self.extend_by(r, days)?.0)
+    }
+
+    /// As `extend_deadline`, with the new due date as read from the site's answer.
+    pub fn extend_by(&mut self, r: &Review, days: u32) -> Result<(String, Option<NaiveDate>)> {
         let due = self.extend_once(r, days)?;
-        Ok(format!("New due date: {due}"))
+        Ok((format!("New due date: {due}"), parse_date(&due)))
     }
 
     /// One extension; returns the new due date as the site writes it.
@@ -2020,7 +2082,8 @@ impl Session {
     /// Move the deadline to `until` with several extensions in a row, as the
     /// site's box allows ("Click again for a further extension"). Each step
     /// is chosen from the date the site answered, so the result is checked.
-    pub fn extend_until(&mut self, r: &Review, until: NaiveDate) -> Result<String> {
+    /// Returns the message and the new due date (the one the site answered last).
+    pub fn extend_until_dated(&mut self, r: &Review, until: NaiveDate) -> Result<(String, NaiveDate)> {
         let start = r.due.context("the current due date is not known; reload the list")?;
         let mut due = start;
         let mut done: Vec<u32> = Vec::new();
@@ -2042,7 +2105,7 @@ impl Session {
         }
         let how = if done.len() > 1 { format!(" ({} days)", plus_list(&done)) } else { String::new() };
         let off = if due != until { format!("; you asked for {}", long(until)) } else { String::new() };
-        Ok(format!("New due date: {}{how}{off}", long(due)))
+        Ok((format!("New due date: {}{how}{off}", long(due)), due))
     }
 }
 
@@ -2965,7 +3028,7 @@ fn candidates_in(doc: &scraper::Html) -> Vec<Candidate> {
     let Some(t) = find_table(doc, &["Name", "Affiliation", "E-mail address", "Keywords"]) else { return Vec::new() };
     // The name cell reads "Doe, Jane (Prof., 12345)", or "Doe, Jane (12345)" without a title.
     static TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(([^(),]+),\s*\d+\)\s*$").unwrap());
-    let (name_c, aff, mail, kw) = (t.col("Name"), t.col("Affiliation"), t.col("E-mail address"), t.col("Keywords"));
+    let (name_c, aff, mail, kw, orcid) = (t.col("Name"), t.col("Affiliation"), t.col("E-mail address"), t.col("Keywords"), t.col("ORCID"));
     let mut out = Vec::new();
     for row in &t.rows {
         let Some(cb) = row.select(&sel("input[type=checkbox]")).find(|i| i.value().attr("name").is_some_and(|n| n.starts_with("Include")))
@@ -2995,6 +3058,7 @@ fn candidates_in(doc: &scraper::Html) -> Vec<Candidate> {
             score: 0,
             reasons: Vec::new(),
             conflict: None,
+            orcid: crate::marks::orcid(&text(orcid)).unwrap_or_default(),
         });
     }
     out
@@ -3051,6 +3115,7 @@ pub fn parse_pin_results(page: &Page) -> Vec<Candidate> {
             score: 0,
             reasons: Vec::new(),
             conflict: None,
+            orcid: String::new(),
             pin,
         });
     }
