@@ -9,6 +9,13 @@
   For associate editors and reviewers. A native Mac app written in Rust, with a browser version for Windows and Linux.
 </p>
 
+<p align="center">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square">
+  <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-b7410e?style=flat-square">
+  <img alt="Platforms: macOS, Windows, Linux" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-555?style=flat-square">
+  <img alt="Status: active development" src="https://img.shields.io/badge/status-active%20development-c0392b?style=flat-square">
+</p>
+
 Shinsa is a Mac app for **associate editors and reviewers** who work on
 PaperCept journal sites: css.paperplaza.net (e.g. IEEE-TAC), ifac-sms.org
 (e.g. Automatica) and controls.papercept.net. It shows all your papers and
