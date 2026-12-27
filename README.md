@@ -1,13 +1,29 @@
-# Docket
+<p align="center">
+  <img src="assets/icon/choices/enso.svg" width="128" height="128" alt="Shinsa icon: an ink-brush ensō circling a manuscript with a red seal, on cream">
+</p>
 
-Docket is a Mac app for **associate editors and reviewers** who work on
+<h1 align="center">Shinsa</h1>
+
+<p align="center">
+  <b>Your papers and reviews on PaperPlaza and PaperCept, in one place.</b><br>
+  For associate editors and reviewers. A native Mac app written in Rust, with a browser version for Windows and Linux.
+</p>
+
+Shinsa is a Mac app for **associate editors and reviewers** who work on
 PaperCept journal sites: css.paperplaza.net (e.g. IEEE-TAC), ifac-sms.org
 (e.g. Automatica) and controls.papercept.net. It shows all your papers and
 review requests in one table, runs actions on many reviews at once, and keeps
 papers supplied with reviewers automatically.
 
-Docket is a personal tool and is not affiliated with PaperCept. It works with
+Shinsa is a personal tool and is not affiliated with PaperCept. It works with
 your own account, on the same pages you use in the browser.
+
+*Shinsa* (審査) is Japanese for the review of submissions. Until version 0.6
+the app was called **Docket**: at its first start, Shinsa moves Docket's
+settings folder, its passwords (Keychain, Windows Credential Manager or the
+Linux keyring) and its open-at-login entry to its own name, so nothing has to
+be set up again. Drafts and choices kept by the browser stay too. After
+installing Shinsa.app, delete Docket.app.
 
 ## Features
 
@@ -31,7 +47,7 @@ your own account, on the same pages you use in the browser.
 - **Decision drafts**: the reviews of the current version side by side, a
   suggested decision and PaperPlaza letter, your own report and letter
   templates, saved as a draft on PaperPlaza and, if you wish, e-mailed to the
-  senior editor. Docket never executes a decision.
+  senior editor. Shinsa never executes a decision.
 - **Site notes**: PaperPlaza's own thank-you notes, confirmation requests
   and overdue reminders, sent automatically or after your approval.
 - **Calendar** (⇧⌘K): review and decision deadlines next to your own
@@ -45,13 +61,13 @@ your own account, on the same pages you use in the browser.
   decisions, the days to each decision round, decision outcomes, the
   reviewers' answer and review times, every reviewer's measures; CSV export.
 - **Search stored data** (⇧⌘F): titles, abstracts, keywords, reviewers'
-  names, your memos and marks, across every list Docket has kept, and (if
+  names, your memos and marks, across every list Shinsa has kept, and (if
   you turn it on) the reviews and letters you opened.
 - **Reviewer acknowledgements**: who sent you a review in a year, by
   journal, and a proof of review for one of them.
 - **Settings** (⌘,): automation pause, check interval and sending hours,
   open at login, notifications, defaults, and an activity log of everything
-  Docket sent by itself.
+  Shinsa sent by itself.
 - **Read reviews and PDFs**: the manuscript, the reviews with their
   attachments, and, as a reviewer, the other reviews of papers you reviewed.
 - **Reviewer role**: the reviews requested from you, in one journal or in all
@@ -60,7 +76,7 @@ your own account, on the same pages you use in the browser.
   notifications for your deadlines.
 - **Menu-bar icon** with a summary and the everyday commands, and native
   menus for everything else.
-- **Viewer mode** for trying Docket safely: nothing is ever sent.
+- **Viewer mode** for trying Shinsa safely: nothing is ever sent.
 
 ## Requirements
 
@@ -75,28 +91,28 @@ your own account, on the same pages you use in the browser.
 ## Build and install
 
 ```sh
-git clone https://github.com/cbriat/docket.git
-cd docket
-scripts/make-signing-cert.sh                  # once: a certificate to sign Docket with
-scripts/build-app.sh                          # builds target/Docket.app
-ditto target/Docket.app /Applications/Docket.app
+git clone https://github.com/cbriat/shinsa.git
+cd shinsa
+scripts/make-signing-cert.sh                  # once: a certificate to sign Shinsa with
+scripts/build-app.sh                          # builds target/Shinsa.app
+ditto target/Shinsa.app /Applications/Shinsa.app
 ```
 
 `make-signing-cert.sh` creates a self-signed certificate, "Docket Code
-Signing", in your login keychain. Builds signed with it keep the same identity,
+Signing" (named before Shinsa got its name), in your login keychain. Builds signed with it keep the same identity,
 so the Keychain's *Always Allow* stays valid after a rebuild. Without it the
 app is signed ad hoc, and macOS asks again after each rebuild. Keep the
 certificate (Keychain Access can export it to another Mac).
 
-Or download `Docket-<version>-macOS-arm64.zip` from the
-[Releases](https://github.com/cbriat/docket/releases) page (Apple silicon),
-unzip it and move Docket.app to Applications.
+Or download `Shinsa-<version>-macOS-arm64.zip` from the
+[Releases](https://github.com/cbriat/shinsa/releases) page (Apple silicon),
+unzip it and move Shinsa.app to Applications.
 
 The app is not signed by an Apple developer certificate. On another Mac,
 macOS blocks it the first time: open it once, then go to System Settings →
 Privacy & Security and click *Open Anyway* (on macOS 14 and earlier,
-right-click → *Open* also works). The first time Docket needs your saved
-passwords, macOS asks whether Docket may use them; answer *Always Allow*. All
+right-click → *Open* also works). The first time Shinsa needs your saved
+passwords, macOS asks whether Shinsa may use them; answer *Always Allow*. All
 the passwords are in one Keychain entry, so it asks once, not once per site.
 Releases from 0.5.1 on are signed with the same certificate, so the answer
 stays valid after an update. Passwords saved by an earlier version, one entry
@@ -105,23 +121,23 @@ more for each of them, that one time.
 
 ### Windows and Linux (beta)
 
-Download `Docket-<version>-Windows-x64.zip` or
-`Docket-<version>-Linux-x64.tar.gz` from the
-[Releases](https://github.com/cbriat/docket/releases) page and unpack it.
-Docket opens in your browser. The README.txt inside explains the rest.
+Download `Shinsa-<version>-Windows-x64.zip` or
+`Shinsa-<version>-Linux-x64.tar.gz` from the
+[Releases](https://github.com/cbriat/shinsa/releases) page and unpack it.
+Shinsa opens in your browser. The README.txt inside explains the rest.
 
-- **Windows**: double-click `docket.exe`. It runs in the background with an
-  icon near the clock (click it to open Docket in the browser; right-click
-  for the automation status, *Pause All Automation* and *Quit Docket*).
-  Starting `docket.exe` again opens the browser on the copy already running.
-  When Docket is already open in a browser tab, the icon brings that browser
-  window forward instead (if Docket is the tab shown in it); otherwise the new
+- **Windows**: double-click `shinsa.exe`. It runs in the background with an
+  icon near the clock (click it to open Shinsa in the browser; right-click
+  for the automation status, *Pause All Automation* and *Quit Shinsa*).
+  Starting `shinsa.exe` again opens the browser on the copy already running.
+  When Shinsa is already open in a browser tab, the icon brings that browser
+  window forward instead (if Shinsa is the tab shown in it); otherwise the new
   tab shows the list the open tab already read, without reading PaperPlaza
   again, and the older tab steps aside.
-  *Open Docket at login* (Settings → General) adds it to Windows' startup
+  *Open Shinsa at login* (Settings → General) adds it to Windows' startup
   list; with automatic connection on, it connects by itself, so automatic
   invitations and site notes run in the background as on the Mac.
-- **Linux**: run `./docket/docket` and keep the terminal open while you work.
+- **Linux**: run `./shinsa/shinsa` and keep the terminal open while you work.
 
 What differs from the Mac app: no windows of its own; no notifications or
 calendar events (the calendar shows the deadlines); on Linux no icon and no
@@ -129,9 +145,9 @@ open at login.
 
 |                 | Windows                     | Linux                         |
 |-----------------|-----------------------------|-------------------------------|
-| Settings        | `%APPDATA%\Docket`          | `~/.config/docket`            |
+| Settings        | `%APPDATA%\Shinsa`          | `~/.config/shinsa`            |
 | Saved passwords | Windows Credential Manager  | system keyring (GNOME Keyring, KWallet) |
-| Downloaded PDFs | `%LOCALAPPDATA%\Docket\files` | `~/.cache/docket/files`        |
+| Downloaded PDFs | `%LOCALAPPDATA%\Shinsa\files` | `~/.cache/shinsa/files`        |
 
 On Windows the program is not signed: SmartScreen asks once (*More info* →
 *Run anyway*). On Linux it can also be built from source: install
@@ -143,13 +159,13 @@ when it is published.
 
 ## Getting started
 
-Docket runs in two ways, with the same features and the same settings:
+Shinsa runs in two ways, with the same features and the same settings:
 
-- **Docket.app** (or `docket app` from a terminal): its own windows. The
+- **Shinsa.app** (or `shinsa app` from a terminal): its own windows. The
   reviewer picker, the message window, the reviews you read, paper details
   and PDFs each open in a separate window that you can move, resize and keep
   next to the main list. Each kind of window reopens where you left it.
-- **In a web browser**: run `docket` from a terminal (or `docket
+- **In a web browser**: run `shinsa` from a terminal (or `shinsa
   --no-browser` to only print the link). The same features open as dialogs
   in the page.
 
@@ -161,17 +177,17 @@ own accounts). Passwords can be saved in the macOS Keychain (one entry for every
 and role you used last (the journal and role are remembered per site). The
 same accounts are in Settings → Accounts & data, where each can be saved,
 tested (one login, then out) or have its password forgotten, and where
-*Connect automatically when Docket starts* skips the start screen. A site
+*Connect automatically when Shinsa starts* skips the start screen. A site
 that could not connect is marked "not connected" in the Site menu; choosing
 it tries again, asking for the password if none is saved. *Disconnect* logs
 out of every site.
 
-**Viewer mode** (a checkbox on the start screen) is for trying Docket safely.
+**Viewer mode** (a checkbox on the start screen) is for trying Shinsa safely.
 Only requests that open pages are sent to the site; anything that would send,
-cancel or change something is refused inside Docket before it reaches the
+cancel or change something is refused inside Shinsa before it reaches the
 site. A *Viewer mode* badge is shown while it is on.
 
-## Using Docket
+## Using Shinsa
 
 ### The table
 
@@ -214,14 +230,14 @@ database: title, name, PIN, affiliation, e-mail addresses, keywords, whether
 they are on your Reviewers list, their reviews in the table, their track
 record, the automatic invitations that list them and your memos about them.
 
-The **track record** is what Docket has seen of that reviewer's requests on
+The **track record** is what Shinsa has seen of that reviewer's requests on
 the site, in every journal and also for papers no longer in your workspace:
 requests, reviews received, declined and canceled, how many came after the
 due date and by how much, the time from agreeing to reviewing, reminders per
-review and extended deadlines, then each request. Docket remembers every
+review and extended deadlines, then each request. Shinsa remembers every
 review request it reads from the time you install this version (tick *Papers
 with any status* once to take in older papers too); PaperPlaza drops a
-review's due date once it is received, so lateness is known for reviews Docket
+review's due date once it is received, so lateness is known for reviews Shinsa
 saw while they were open. *Find reviewers* shows the same summary under each
 name ("With you: …").
 
@@ -269,11 +285,11 @@ still open (at most once a day), so the first opening takes longest.
 
 **Notifications** (macOS; Settings → General): when a review comes in, when an
 open review passes its due date (again after an extension), and when all the
-reviews of a paper's current version are in. For these, Docket reads the open
+reviews of a paper's current version are in. For these, Shinsa reads the open
 journal's list again at each check (Settings → Automation; the reviews of
 papers with an open review, plus new or changed papers) while it is logged in
 as an editor, and the table updates by itself. What is already the case the
-first time Docket looks is not announced; each event is announced once.
+first time Shinsa looks is not announced; each event is announced once.
 
 *Add a memo…* (right-click a review or a queued name) keeps a note for yourself
 about that reviewer on that paper, e.g. "said they will submit by Friday". It
@@ -288,13 +304,13 @@ with a short label) show after each paper's title. Right-click a paper →
 changes or deletes tags on PaperPlaza: a label of at most 12 characters, a
 colour, an optional memo of at most 250 characters, always seen by you only
 ("My eyes only"). Tags others can see are changed on the site itself. After
-saving, Docket reads the list again to check the change is there. Settings →
+saving, Shinsa reads the list again to check the change is there. Settings →
 General → Table → *Show PaperPlaza's tags on papers* hides them (and the menu
 item).
 
 *Refresh* under a paper's title (or right-click → *Refresh this paper*) reads
 only that paper's reviewers again from PaperPlaza, without reloading the whole
-list. Docket also does this by itself when the *Find reviewers and invite…*
+list. Shinsa also does this by itself when the *Find reviewers and invite…*
 window closes, after invitations are sent, and when automatic invitations
 change a paper shown (the list updates within a minute).
 
@@ -331,7 +347,7 @@ attachment (under 5 MB) and the archive options.
 
 ### Messages to the senior editor
 
-Right-click a paper → *Message the senior editor…*. Docket opens the paper's
+Right-click a paper → *Message the senior editor…*. Shinsa opens the paper's
 *Contact* page on PaperPlaza and lists its handlers (the senior editor and
 you). The senior editor is ticked; the subject is the site's default, and the
 message starts with a greeting and your signature. You can add Cc addresses,
@@ -341,7 +357,7 @@ that page can be chosen.
 
 ### Cancel and extend
 
-- **Cancel review requests**: Docket reads the status back to confirm each
+- **Cancel review requests**: Shinsa reads the status back to confirm each
   cancellation. Nothing is e-mailed unless you tick *E-mail the reviewers
   that the request is canceled* (unticked each time): then, after each
   cancellation that works, a message goes through *Contact the reviewer*,
@@ -351,16 +367,16 @@ that page can be chosen.
 - **Extend deadlines** by one of the site's extensions (1, 3, 7, 10, 14, 21
   or 28 days), or **until a date** you click on the calendar, which shows
   your events and the other deadlines of each day. PaperPlaza only offers
-  those extensions, so for another date Docket makes several in a row with
+  those extensions, so for another date Shinsa makes several in a row with
   the site's own *Extend the deadline* function, as you would by hand (18
   days = 14 + 3 + 1). The preview shows the steps for each review. After
-  each step Docket reads the new date PaperPlaza answers and continues from
+  each step Shinsa reads the new date PaperPlaza answers and continues from
   it; if the site does not move the deadline as expected, it stops and says
   where the deadline is. Reviews already due on or after the date are
   skipped, and the date can be at most 120 days after the current one.
 - **Tell the reviewers about the new deadline** (a tick box in the Extend
   window, ticked at first if you choose so in *Settings → Messages*): after
-  each extension that works, Docket sends a message through PaperPlaza's
+  each extension that works, Shinsa sends a message through PaperPlaza's
   *Contact the reviewer*, like *Message…*, from the template “Deadline
   extended” or another one. `%deadline` is the new due date PaperPlaza
   answers; the preview shows each message with the expected date first. If
@@ -401,7 +417,7 @@ Canceled and received reviews are skipped.
   person's title is shown next to the name).
 - **The whole PIN database**: search by keywords (with AND, OR, NOT), surname,
   e-mail, affiliation or PIN. People found who are not on your Reviewers list
-  are ranked with the others and can be added to it in one click (Docket runs
+  are ranked with the others and can be added to it in one click (Shinsa runs
   PaperPlaza's own *Add to list*).
 - **Invitation order**: drag a name by its handle (⋮⋮) to move it up or down
   (or focus the handle and press ↑ or ↓); ✕ removes it. *Save changes* keeps
@@ -457,7 +473,7 @@ sent to any site.
 In the same window, give an ordered list of reviewers, the number of
 reviewers needed and how many to keep invited at once. Whenever someone
 declines, or (if you choose) has not answered after a set number of days,
-the next name is invited, until enough have accepted. Docket never cancels a
+the next name is invited, until enough have accepted. Shinsa never cancels a
 request: an unanswered one stays open on PaperPlaza (if that reviewer accepts
 later, it counts), is marked *no answer after N days* in the table, and you
 cancel it there if you wish. Reviews you requested by hand count toward the
@@ -474,8 +490,8 @@ invitation window, counts as invited by the automatic invitations. The filter
 *Queued* shows only them.
 
 Schedules are checked every 30 minutes (Settings → Automation: 15, 30 or
-60, at set hours only, or paused) while Docket is open (even with its
-windows closed), and by `docket run-schedules` (e.g. from cron or launchd).
+60, at set hours only, or paused) while Shinsa is open (even with its
+windows closed), and by `shinsa run-schedules` (e.g. from cron or launchd).
 New schedules start from Settings → Invitations.
 Each change sends a macOS notification. *Run Automatic Invitations Now…*
 (Invitations menu or the menu-bar icon) checks every active schedule, shows
@@ -491,7 +507,7 @@ at least as many reviews received as needed (the automatic invitations'
 with at least one review. Their row also says *Ready for a decision*.
 
 *Prepare the decision…* (that list, the paper's link or right-click) opens
-PaperPlaza's decision page of the paper in a Docket window:
+PaperPlaza's decision page of the paper in a Shinsa window:
 
 - The current draft, and every earlier draft with its confidential note (for
   example the senior editor's comments).
@@ -513,7 +529,7 @@ PaperPlaza's decision page of the paper in a Docket window:
 draft); *Save as draft N and notify…* saves it and has PaperPlaza e-mail the
 people ticked, as its *Save … and send an e-mail notification* does. Before a
 new draft, PaperPlaza's own check runs; its question, if any, is shown to you.
-Docket reads the page again to check the draft was saved. It never executes the
+Shinsa reads the page again to check the draft was saved. It never executes the
 decision (*Execute the decision and notify the authors* stays on PaperPlaza).
 Closing the window with changes not saved asks first.
 
@@ -527,7 +543,7 @@ authors with its letter and report, and the e-mails and messages sent through
 the site (the senior editor's assignment, your messages to reviewers). The
 earlier submissions a resubmitted paper comes from are included (opened with
 PaperPlaza's *Go to* box, so they need not be in the list). Checkboxes filter by kind; *Open the
-letters* unfolds every letter. Docket only reads the archive: it never adds,
+letters* unfolds every letter. Shinsa only reads the archive: it never adds,
 changes or deletes an archive item.
 
 ### Revision check
@@ -542,7 +558,7 @@ the manuscript and any supplementary material, and below them the earlier
 versions' files; each opens in its own window, so you can read the response
 beside the reviews. Tick *Answered* on a review once you have checked that its
 points were dealt with (kept on this computer). Nothing is changed on
-PaperPlaza: Docket only opens the Files page and its download links.
+PaperPlaza: Shinsa only opens the Files page and its download links.
 
 ### Site notes: thanks, confirmation requests, reminders
 
@@ -566,7 +582,7 @@ Each kind can attach the submission (requests and reminders), send you a
 copy, and **ask you first**: the notes then wait in *Send Pending Site
 Notes…* (menu-bar icon, Reviews menu, or the button above the table), where
 you untick any you do not want. Requests and reminders already recorded on
-the site count toward the limits. After sending, Docket reads the site's list
+the site count toward the limits. After sending, Shinsa reads the site's list
 again; a note it cannot confirm is shown as such and counts as sent, so it is
 never repeated sooner. Everything sent is in Settings → Activity. In viewer
 mode the checks only list what would be sent.
@@ -576,7 +592,7 @@ site writes each reviewer's title and name and adds the paper's details below.
 For each kind you can choose one of your message templates instead (Settings →
 Automation → *Letter*). Its reviewer-name placeholders become the site's. With
 placeholders of the paper or the review (such as `%title` or `%deadline`),
-Docket reads each review first and sends it on its own.
+Shinsa reads each review first and sends it on its own.
 
 **Sending by hand.** The menu-bar icon and the Reviews menu have *Send
 Thank-You Notes for Accepted Reviews…* and *…for Submitted Reviews…*, with
@@ -592,7 +608,7 @@ recorded like the automatic ones.
 
 **PaperPlaza's letters as templates.** In the message window, the template
 menu also lists PaperPlaza's letters of the open journal (thanks, confirmation
-request, reminder). They are read from the site once and converted to Docket's
+request, reminder). They are read from the site once and converted to Shinsa's
 placeholders, with the paper's details added at the end.
 
 ### Needs you today
@@ -620,9 +636,9 @@ window. With the stored copy turned off, only the open list is used.
 ### Search stored data
 
 *Search* in the header (or Window → *Search Stored Data* ⇧⌘F) finds words
-(all of them) in what Docket keeps on this computer: the papers of every
+(all of them) in what Shinsa keeps on this computer: the papers of every
 list it stored (number, title, authors, keywords, abstract, the reviewers'
-names), your own reviews, your memos, your reviewer marks, what Docket sent
+names), your own reviews, your memos, your reviewer marks, what Shinsa sent
 by itself and, if you turned it on, the reviews and letters you opened (see
 *Reviews and letters kept for searching*). Nothing is sent to the sites. Right-click a result for its
 usual menu or to open its journal.
@@ -631,7 +647,7 @@ usual menu or to open its journal.
 
 Reviews → *Reviewer Acknowledgements…* lists the reviewers who sent you a
 review in a year (by the day it was received), by site and journal, with how
-many and when, from what Docket has seen since it was installed. Filter by
+many and when, from what Shinsa has seen since it was installed. Filter by
 journal or name, *Copy the names* (for a journal's thank-you list), or
 *Export CSV*. Right-click a name → *Proof of review…* writes a short
 certificate (journal, year, how many reviews and when, your signature) to
@@ -645,20 +661,20 @@ the review deadlines (open reviews of the current versions; in the reviewer
 role, the reviews due from you), the decision deadlines and your own events.
 The list beside it details the chosen day; click a deadline to open its
 paper. *Save the deadlines as a calendar file…* (below the month) writes
-`Docket deadlines.ics` to Downloads, with the deadlines of every journal and
-role whose list Docket has read, for any calendar app; *Keep it up to date*
+`Shinsa deadlines.ics` to Downloads, with the deadlines of every journal and
+role whose list Shinsa has read, for any calendar app; *Keep it up to date*
 writes it again whenever a list is read. Each deadline keeps the same
 identifier from one file to the next, so a calendar app that uses it updates
 the event when you open a newer file rather than adding a copy. Arrow keys move by day and week, Page Up/Down or scrolling by month,
 T goes back to today. The boxes at the top choose what is shown.
 
 Your own events come from the Calendar app (every account set up there:
-Exchange/Outlook, Google, iCloud…). Docket asks macOS for access the first
+Exchange/Outlook, Google, iCloud…). Shinsa asks macOS for access the first
 time you click *Allow access to my calendar…*; it only reads the events, on
-this Mac, to show them. Because Docket is not signed with an Apple developer
+this Mac, to show them. Because Shinsa is not signed with an Apple developer
 certificate, macOS may ask again after an update. Allow or remove access in
 System Settings → Privacy & Security → Calendars. Your events show in
-Docket.app, not when Docket runs from a terminal.
+Shinsa.app, not when Shinsa runs from a terminal.
 
 The same small calendar opens wherever you choose a date (the review
 deadline of *Invite now*, with +2/+3/+4 weeks buttons), and sits beside the
@@ -669,13 +685,13 @@ turns this calendar off.
 
 ### Settings
 
-Docket → *Settings…* ⌘, (or the menu-bar icon, or *Settings* in the browser).
+Shinsa → *Settings…* ⌘, (or the menu-bar icon, or *Settings* in the browser).
 
-- **General**: Dock icon; open Docket at login in the menu bar (Docket.app
+- **General**: app icon (below); Dock icon; open Shinsa at login in the menu bar (Shinsa.app
   only; it then logs in with the saved password); which notifications to
   show (invitations, site notes, problems, reviews received, overdue, papers
   ready for a decision, your own reviews as a reviewer); new releases (once
-  a day Docket asks github.com for the latest release, with nothing but its
+  a day Shinsa asks github.com for the latest release, with nothing but its
   name and version, and a line at the top links to a newer one; *Not now*
   hides it until the next release; nothing is downloaded or installed); how
   the table opens.
@@ -698,18 +714,18 @@ Docket → *Settings…* ⌘, (or the menu-bar icon, or *Settings* in the browse
   (save, test, forget), automatic connection, viewer mode, the
   simultaneous-logins test, export or import the settings, open the settings
   folder, the stored copy of the sites' lists (below).
-- **Activity**: everything Docket sent or changed by itself (invitations,
+- **Activity**: everything Shinsa sent or changed by itself (invitations,
   cancellations, site notes, problems), searchable, exportable to CSV.
 
 ### Stored site data
 
-To open faster, Docket keeps a copy of what it last read (Settings → Accounts &
+To open faster, Shinsa keeps a copy of what it last read (Settings → Accounts &
 data → *Keep a copy of the sites' lists on this computer*, on unless you turn
 it off):
 
 - **The last list of each journal and role.** It shows at once when you open
   the role (the counts line says "copy stored at 14:32, reading … again")
-  while Docket reads the list again, then the fresh list replaces it. Nothing
+  while Shinsa reads the list again, then the fresh list replaces it. Nothing
   can be sent until then: menu items say why, and anything sent is refused.
   If reading fails, the stored copy stays with the error and *Try again*.
 - **Reviewers lists** (Find reviewers and invite) and **reviewers looked up by
@@ -753,7 +769,7 @@ off.
 
 In the app, PDFs are shown by macOS's own PDF viewer (as in Preview). File →
 *Open in Preview*, *Show in Finder* or *Save a Copy to Downloads*. Downloaded
-files are kept in `~/Library/Caches/Docket` for the session only (emptied at
+files are kept in `~/Library/Caches/Shinsa` for the session only (emptied at
 each start). All of this is allowed in viewer mode.
 
 ### Reviewer role
@@ -788,10 +804,10 @@ offered for conferences. Once a conference review is accepted, *Delegate reviewe
 finds a delegate (a doctoral student, a junior colleague) by surname or PIN,
 checks the PIN (name and e-mail), saves them as the review's delegate or
 removes them. Saving sends nothing: the invitation is sent on PaperCept
-(*Delegate* → *Compose and send an invitation email…* → *Send*), as Docket has
-not seen that step yet. Docket never creates PINs. Each such
+(*Delegate* → *Compose and send an invitation email…* → *Send*), as Shinsa has
+not seen that step yet. Shinsa never creates PINs. Each such
 conference is also in the journal menu, to open its list on its own. A
-conference workspace has no "Show all items": Docket leaves out its past and
+conference workspace has no "Show all items": Shinsa leaves out its past and
 canceled reviews unless *Past reviews too* is ticked, as for the journals. *All sites*
 adds the other sites (IFAC, PaperCept): this site's rows show first, and the
 other sites are read at the same time in the background, each with its own
@@ -818,12 +834,12 @@ notes* cover every site too.
 Settings → Accounts & data → *Test simultaneous logins* checks once whether
 the open site lets two logins of your account work at the same time: both
 log in in viewer mode, open their workspaces at once, and must each still see
-their own pages; the result and the time saved are shown. (Docket itself
+their own pages; the result and the time saved are shown. (Shinsa itself
 uses one login per site.)
 
 **Answering an invitation** (journals): right-click a requested review →
 *Accept or decline…* shows the paper (title, authors, abstract, the
-manuscript) and the deadline, with an optional cover note; Docket answers on
+manuscript) and the deadline, with an optional cover note; Shinsa answers on
 PaperPlaza's own page after you confirm, then checks the workspace shows the
 review as confirmed (or declined).
 
@@ -832,7 +848,7 @@ review…* opens the journal's own review form, read from PaperPlaza, since each
 journal asks its own questions: recommendation, other questions, comments to
 the editors and to the authors with their length limits, an attachment. The
 required questions are marked. *Save on PaperPlaza* keeps a draft there that
-you can change later (Docket checks the saved form shows your text); *Submit…*
+you can change later (Shinsa checks the saved form shows your text); *Submit…*
 asks you to confirm, then sends it for good and checks that PaperPlaza lists
 the review as submitted. What you type is also kept on this computer until the
 review is submitted, so a closed window or an expired session loses nothing.
@@ -843,25 +859,32 @@ into the calendar file (see Calendar).
 
 ### Menu bar, Dock and menus (app)
 
-- **Menu-bar icon** (a “D” page with a folded corner, at the top right of the
+- **App icon** (Settings → General): the Ensō (default), Seal 審, Stack and
+  seal, Close reading, Journal shelf or Referee's pen. It is the Dock icon
+  while Shinsa runs, the icon near the clock on Windows (within half a
+  minute), and the browser tab's icon. In Finder and Launchpad, and in the
+  Dock while Shinsa is not running, the app keeps the Ensō: changing the
+  app's own icon would change the signed app, and macOS would ask again for
+  the Keychain.
+- **Menu-bar icon** (an ensō with a page, at the top right of the
   screen). Click it for a summary (overdue reviews, unanswered invitations,
   active automatic invitations, site notes and those waiting for approval)
-  and the everyday commands: Open Docket, Calendar…, Send Pending Site Notes…, Run
+  and the everyday commands: Open Shinsa, Calendar…, Send Pending Site Notes…, Run
   Automatic Invitations Now…, Remind Overdue Reviewers…, Nudge Unanswered
   Invitations…, Reload, Pause All Automation, Settings…, Journal and Role,
   Quit.
-  **Double-click** the icon to open Docket's window. A single click shows the
+  **Double-click** the icon to open Shinsa's window. A single click shows the
   menu after a short pause (the time a double click takes, at most 0.4 s); a
   right click shows it at once.
-- **Closing the main window does not quit**: Docket keeps running from the
+- **Closing the main window does not quit**: Shinsa keeps running from the
   menu-bar icon, and automatic invitations keep being checked. Quit with ⌘Q
   or from the icon's menu.
 - **Dock icon** (Settings → General): *While a window is open* (default),
   *Always*, or *Never*. macOS shows an app's menus only
   while it has a Dock icon, so with *Never* the menu-bar icon is the way to
-  Docket's commands.
+  Shinsa's commands.
 - **Menus**:
-  - Docket: Settings… ⌘,.
+  - Shinsa: Settings… ⌘,.
   - File: Export the Table as CSV ⇧⌘E, Export Settings…, Import Settings…,
     and, for PDF windows, Open in Preview ⇧⌘P, Show in Finder ⇧⌘R, Save a
     Copy to Downloads ⇧⌘S; Close Window ⌘W, Close Other Windows ⌥⌘W (all
@@ -881,9 +904,9 @@ into the calendar file (see Calendar).
     open window (also listed in the Dock icon's menu). Close Other Windows is
     in the menu-bar icon's menu too.
 
-While Docket waits for the site (sending, reading a long list), a message
+While Shinsa waits for the site (sending, reading a long list), a message
 with a running time covers the window: nothing else can be clicked, and that
-window cannot be closed (nor Docket quit) until it is finished.
+window cannot be closed (nor Shinsa quit) until it is finished.
 
 ### Moving to another computer
 
@@ -896,7 +919,7 @@ private.
 
 File → *Import Settings…* on the other computer replaces its settings with
 the file's, after copying the current ones to a `backup …` folder in the
-settings folder. If Docket stays open on both computers, pause all
+settings folder. If Shinsa stays open on both computers, pause all
 automation on one of them (Settings → Automation), or both will send.
 
 ## Safety
@@ -905,54 +928,54 @@ automation on one of them (Settings → Automation), or both will send.
   executed only once. The exceptions are what you turn on to run by itself:
   automatic invitations and site notes (which can ask you first, and can be
   paused or limited to set hours).
-- Before acting, Docket checks that the page it opened belongs to the
+- Before acting, Shinsa checks that the page it opened belongs to the
   intended paper and review, and refuses otherwise.
 - Viewer mode blocks every request that could change something, inside
-  Docket, before it reaches the site.
+  Shinsa, before it reaches the site.
 - The local server that the windows (or your browser) talk to listens only
   on 127.0.0.1 and requires a random token.
 - Reviewer recommendations are computed on your computer; no manuscript data
   is sent to other services.
-- Besides the journal sites, Docket only asks github.com once a day for the
+- Besides the journal sites, Shinsa only asks github.com once a day for the
   latest release (Settings → General can turn it off).
 
-## Where Docket keeps its data
+## Where Shinsa keeps its data
 
 | What | Where |
 |---|---|
-| Logins, PINs, journal and role choices, window positions | `~/Library/Application Support/Docket/config.json` |
-| Message templates and signature | `~/Library/Application Support/Docket/templates.json` |
-| Decision templates | `~/Library/Application Support/Docket/decision_templates.json` |
-| Automatic invitations | `~/Library/Application Support/Docket/schedules.json` |
-| Your memos on reviews | `~/Library/Application Support/Docket/memos.json` |
-| Reviewer marks (your tags and notes on reviewers) | `~/Library/Application Support/Docket/reviewer-marks.json` |
-| Review requests seen (track records) | `~/Library/Application Support/Docket/history.json` |
-| Papers' Logs read for the timeline | `~/Library/Application Support/Docket/paper-logs.json` |
-| Stored copy of the sites' lists, Reviewers lists, PIN lookups, abstracts | `~/Library/Application Support/Docket/site-cache/` (Settings → Accounts & data) |
-| Notifications already shown | `~/Library/Application Support/Docket/alerts.json` |
-| Reviews and letters kept for searching (if turned on) | `~/Library/Application Support/Docket/kept-texts.json` |
-| Latest release seen (update check) | `~/Library/Application Support/Docket/update-check.json` |
-| Deadlines for the calendar file | `~/Library/Application Support/Docket/deadlines.json` (the file itself: `~/Downloads/Docket deadlines.ics`) |
-| Site notes: settings, what was sent, notes waiting for approval | `~/Library/Application Support/Docket/notes.json` |
-| Activity log (what Docket sent by itself) | `~/Library/Application Support/Docket/activity.json` |
-| Open at login | `~/Library/LaunchAgents/local.docket.Docket.login.plist` |
-| Passwords | macOS Keychain, service "Docket", account "all sites" (all of them in one entry) |
+| Logins, PINs, journal and role choices, window positions | `~/Library/Application Support/Shinsa/config.json` |
+| Message templates and signature | `~/Library/Application Support/Shinsa/templates.json` |
+| Decision templates | `~/Library/Application Support/Shinsa/decision_templates.json` |
+| Automatic invitations | `~/Library/Application Support/Shinsa/schedules.json` |
+| Your memos on reviews | `~/Library/Application Support/Shinsa/memos.json` |
+| Reviewer marks (your tags and notes on reviewers) | `~/Library/Application Support/Shinsa/reviewer-marks.json` |
+| Review requests seen (track records) | `~/Library/Application Support/Shinsa/history.json` |
+| Papers' Logs read for the timeline | `~/Library/Application Support/Shinsa/paper-logs.json` |
+| Stored copy of the sites' lists, Reviewers lists, PIN lookups, abstracts | `~/Library/Application Support/Shinsa/site-cache/` (Settings → Accounts & data) |
+| Notifications already shown | `~/Library/Application Support/Shinsa/alerts.json` |
+| Reviews and letters kept for searching (if turned on) | `~/Library/Application Support/Shinsa/kept-texts.json` |
+| Latest release seen (update check) | `~/Library/Application Support/Shinsa/update-check.json` |
+| Deadlines for the calendar file | `~/Library/Application Support/Shinsa/deadlines.json` (the file itself: `~/Downloads/Shinsa deadlines.ics`) |
+| Site notes: settings, what was sent, notes waiting for approval | `~/Library/Application Support/Shinsa/notes.json` |
+| Activity log (what Shinsa sent by itself) | `~/Library/Application Support/Shinsa/activity.json` |
+| Open at login | `~/Library/LaunchAgents/local.shinsa.Shinsa.login.plist` |
+| Passwords | macOS Keychain, service "Shinsa", account "all sites" (all of them in one entry) |
 | Calendar events | read from the Calendar app when shown; not stored |
-| Downloaded PDFs | `~/Library/Caches/Docket/files` (emptied at each start) |
+| Downloaded PDFs | `~/Library/Caches/Shinsa/files` (emptied at each start) |
 
 ## Command line
 
 ```
-docket [--trace DIR] [--no-browser]   Start in your web browser
-docket app [--background] [--trace DIR]
-                                      Start in its own windows (what Docket.app does);
+shinsa [--trace DIR] [--no-browser]   Start in your web browser
+shinsa app [--background] [--trace DIR]
+                                      Start in its own windows (what Shinsa.app does);
                                       --background: in the menu bar only
-docket list [--trace DIR]             Log in from the terminal and print all reviews (read-only)
-docket run-schedules [--viewer]       Check the automatic invitations and the site notes
+shinsa list [--trace DIR]             Log in from the terminal and print all reviews (read-only)
+shinsa run-schedules [--viewer]       Check the automatic invitations and the site notes
                                       once, with the password saved in the Keychain (for
                                       cron or launchd); follows pause and sending hours
-docket parse FILE.html...             Show what Docket reads from saved PaperPlaza pages
-docket forget                         Remove the saved passwords from the Keychain
+shinsa parse FILE.html...             Show what Shinsa reads from saved PaperPlaza pages
+shinsa forget                         Remove the saved passwords from the Keychain
 ```
 
 `--trace DIR` saves every page received and every form sent to `DIR`, with
@@ -961,7 +984,7 @@ review data: do not share them.
 
 ## How it talks to the site
 
-Docket behaves like your browser on the same pages. It submits each page's
+Shinsa behaves like your browser on the same pages. It submits each page's
 own form with the button's command name, echoing the hidden `Fields`, `Hash`,
 `Token` and `RldCtl` values. It encodes text as windows-1252, as the site
 expects, and waits at least 0.4 s between requests. After the site's
@@ -979,10 +1002,10 @@ Features whose pages have not been seen yet are listed below.
 
 Not supported yet, for lack of saved pages:
 
-- PaperPlaza's own cancellation notice after a cancel (Docket can send your
+- PaperPlaza's own cancellation notice after a cancel (Shinsa can send your
   message through *Contact the reviewer* instead);
 - PaperPlaza's per-review reminder and thank-you buttons on Review Details
-  (Docket uses the site's bulk pages instead);
+  (Shinsa uses the site's bulk pages instead);
 - editing the site's letters for site notes (its default letters are sent);
 - editing the invitation letter, or the "Request a rereview" letter (the
   site's default letter is sent);
@@ -1015,10 +1038,10 @@ src/scheduler.rs   automatic invitations
 src/recommend.rs   reviewer recommendations
 src/templates.rs   message templates and placeholders
 src/notes.rs       site notes: thanks, confirmation requests, reminders
-src/activity.rs    log of what Docket sent by itself
+src/activity.rs    log of what Shinsa sent by itself
 src/creds.rs       settings, Keychain, settings export and import
 assets/index.html  the whole user interface
-scripts/build-app.sh  builds Docket.app
+scripts/build-app.sh  builds Shinsa.app
 ```
 
 **Tests**: `cargo test`. Tests never contact the real sites and never touch
@@ -1031,15 +1054,18 @@ own saved pages, put an `expected.json` next to them, in the format of
 (all values there are made up), then:
 
 ```sh
-DOCKET_CAPTURES=/path/to/saved/pages cargo test -- --include-ignored --test-threads=1
+SHINSA_CAPTURES=/path/to/saved/pages cargo test -- --include-ignored --test-threads=1
 ```
 
 Never commit saved pages, `expected.json` or `--trace` output.
 
-**Icons**: `assets/icon/Docket.icns` is made from `assets/icon/docket.svg`
-(render each size of an `.iconset` folder from the SVG, then `iconutil -c
-icns`). The menu-bar glyph `assets/icon/menubar.rgba` is drawn by `swift
-assets/icon/menubar.swift assets/icon/menubar.rgba /tmp/menubar.png`.
+**Icons**: the six app icons are SVGs in `assets/icon/choices/` (the Ensō,
+`enso.svg`, is the app's own icon) and the menu-bar glyph is
+`assets/icon/menubar.svg`. `scripts/make-icons.sh` makes every icon file from
+them (`Shinsa.icns`, `shinsa.ico`, `menubar.rgba`, and per choice a 512 px
+PNG, a 64 px PNG and a 32×32 RGBA image); it needs rsvg-convert, iconutil and
+Python with Pillow. The seal's 審 is from Noto Serif JP Bold (SIL Open Font
+License), as outlines.
 
 ## License
 

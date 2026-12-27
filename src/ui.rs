@@ -49,7 +49,7 @@ pub fn start(trace: Option<PathBuf>) -> Result<String> {
 /// The app in a web browser instead of its own windows.
 pub fn serve(trace: Option<PathBuf>, open_browser: bool) -> Result<()> {
     let url = start(trace)?;
-    println!("Docket is running at\n  {url}\nKeep this window open while you work. Press Ctrl+C to quit.");
+    println!("Shinsa is running at\n  {url}\nKeep this window open while you work. Press Ctrl+C to quit.");
     if open_browser {
         let _ = open_with_system(std::path::Path::new(&url), "open");
     }
@@ -270,10 +270,10 @@ fn read_site(site: String, session: Option<Session>, new_login: Option<(Option<P
     SiteDone { site, generation, session: Some(s), include_all, result }
 }
 
-/// When an open Docket page last said it was there (it does so every minute).
+/// When an open Shinsa page last said it was there (it does so every minute).
 static PAGE_SEEN: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
 
-/// Whether a Docket page was open within `d` (Windows: the icon brings that
+/// Whether a Shinsa page was open within `d` (Windows: the icon brings that
 /// browser window forward instead of opening another tab).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn page_seen_within(d: Duration) -> bool {
@@ -531,7 +531,7 @@ impl App {
         let key = self.list_key(include_all, reviewer);
         let v = self.listing(reviewer, &[]);
         if let Err(e) = self.cache.put_list(&key, v) {
-            eprintln!("docket: the list could not be stored: {e:#}");
+            eprintln!("shinsa: the list could not be stored: {e:#}");
         }
     }
 
@@ -983,7 +983,7 @@ impl App {
         let mut t = crate::texts::Texts::load();
         t.inspection(&at, review_id, i);
         if let Err(e) = t.save() {
-            eprintln!("docket: the reviews could not be kept: {e:#}");
+            eprintln!("shinsa: the reviews could not be kept: {e:#}");
         }
     }
 
@@ -1080,7 +1080,7 @@ impl App {
         Ok(json!({"items": out, "sources": sources, "away": away, "site": site_now, "journal": journal_now, "stored": self.cache.on()}))
     }
 
-    /// Search what Docket keeps on this computer (never the sites): papers
+    /// Search what Shinsa keeps on this computer (never the sites): papers
     /// of the stored lists with their abstracts, keywords and reviewers, your
     /// own reviews, memos, reviewer marks and the activity log. Every word
     /// must appear.
@@ -1199,7 +1199,7 @@ impl App {
                                 "current": here == format!("{} {}", k.site, k.journal) && self.papers.iter().any(|p| p.id == k.paper_id)}));
             }
         }
-        // What Docket sent by itself.
+        // What Shinsa sent by itself.
         for e in crate::activity::load().iter().rev() {
             if hit(&format!("{} {} {} {}", e.paper, e.who, e.kind, e.text)) {
                 out.push(json!({"kind": "activity", "site": e.site, "site_name": site_name(&e.site), "journal": e.journal, "number": e.paper, "who": e.who,
@@ -1217,6 +1217,7 @@ impl App {
         let exe = std::env::current_exe().unwrap_or_default();
         json!({
             "auto_login": cfg.auto_login, "viewer": cfg.viewer, "dock": cfg.dock,
+            "icon": crate::icons::name(&cfg.icon), "icons": crate::icons::ICONS.iter().map(|(n, l)| json!({"name": n, "label": l})).collect::<Vec<_>>(),
             "automation": cfg.automation, "notify": cfg.notify, "invite_defaults": cfg.invite_defaults,
             "message_defaults": cfg.message_defaults, "table": cfg.table,
             "open_at_login": creds::open_at_login(), "can_open_at_login": cfg!(windows) || exe.to_string_lossy().contains(".app/Contents/MacOS/"),
@@ -1238,10 +1239,20 @@ impl App {
         let url = rq.url().to_string();
         if *rq.method() == Method::Get && (url == "/" || url.starts_with("/?")) {
             let resp = if url.contains(&format!("t={}", self.token)) {
-                html(INDEX.replace("__DOCKET_TOKEN__", &self.token))
+                html(INDEX.replace("__SHINSA_TOKEN__", &self.token))
             } else {
                 Response::from_string("Open the link printed in the terminal window.").with_status_code(403)
             };
+            let _ = rq.respond(resp);
+            return;
+        }
+        if *rq.method() == Method::Get && (url == "/icon.png" || url.starts_with("/icon.png?")) {
+            // ?n=NAME: one of the choices (the settings show them all); else the one chosen.
+            let asked = url.split_once('?').and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("n="))).map(str::to_string);
+            let png = crate::icons::png_small(&asked.unwrap_or_else(|| creds::load_config().icon));
+            let resp = Response::from_data(png.to_vec())
+                .with_header("Content-Type: image/png".parse::<Header>().unwrap())
+                .with_header("Cache-Control: no-store".parse::<Header>().unwrap());
             let _ = rq.respond(resp);
             return;
         }
@@ -1254,14 +1265,14 @@ impl App {
                         .with_header(Header::from_bytes("Content-Type", f.mime.as_bytes()).unwrap())
                         .with_header(Header::from_bytes("Content-Disposition", format!("inline; filename=\"{}\"", f.name.replace('"', "")).as_bytes()).unwrap())
                         .with_header("Cache-Control: no-store".parse::<Header>().unwrap()),
-                    Err(_) => Response::from_string("The file is no longer there; open it again from Docket.").with_status_code(404),
+                    Err(_) => Response::from_string("The file is no longer there; open it again from Shinsa.").with_status_code(404),
                 },
                 _ => Response::from_string("Forbidden").with_status_code(403),
             };
             let _ = rq.respond(resp);
             return;
         }
-        let authorized = rq.headers().iter().any(|h| h.field.equiv("X-Docket-Token") && h.value.as_str() == self.token);
+        let authorized = rq.headers().iter().any(|h| h.field.equiv("X-Shinsa-Token") && h.value.as_str() == self.token);
         if !authorized || *rq.method() != Method::Post || !url.starts_with("/api/") {
             let _ = rq.respond(Response::from_string("Forbidden").with_status_code(403));
             return;
@@ -1468,7 +1479,7 @@ impl App {
                 if !session.role.as_ref().is_some_and(|r| r.kind == RoleKind::Editor) {
                     bail!("tags are on the editor's workspace");
                 }
-                // Only your own tags ("My eyes only") are changed or deleted from Docket.
+                // Only your own tags ("My eyes only") are changed or deleted from Shinsa.
                 if !tag.is_empty() {
                     if !paper.tags.iter().any(|t| t.id == tag) {
                         bail!("this tag is not on the paper; reload the list");
@@ -1655,7 +1666,7 @@ impl App {
                     let mut t = crate::texts::Texts::load();
                     t.review(&at, &r.version, &text);
                     if let Err(e) = t.save() {
-                        eprintln!("docket: the review could not be kept: {e:#}");
+                        eprintln!("shinsa: the review could not be kept: {e:#}");
                     }
                 }
                 Ok(json!({"review": text}))
@@ -1763,7 +1774,7 @@ impl App {
                 let a = find_assignment(&self.assignments, &s("review_id"), &s("journal"), &s("site"))?;
                 let accept = input.get("accept").and_then(Value::as_bool).context("accept or decline?")?;
                 let note = s("note");
-                // Conferences: the confidentiality agreement, ticked in Docket's window.
+                // Conferences: the confidentiality agreement, ticked in Shinsa's window.
                 let agreed = input.get("agreed").and_then(Value::as_bool).unwrap_or(false);
                 let session = self.session_for(&a.site)?;
                 in_reviewer_journal(session, &a.journal, |x| x.answer_invitation(&a.review_id, accept, &note, agreed))?;
@@ -1995,7 +2006,7 @@ impl App {
                         let mut t = crate::texts::Texts::load();
                         t.archive(&at, &self.archives[&key]);
                         if let Err(e) = t.save() {
-                            eprintln!("docket: the archive could not be kept: {e:#}");
+                            eprintln!("shinsa: the archive could not be kept: {e:#}");
                         }
                     }
                     sections.push(json!({"paper_id": key, "number": number, "items": self.archives[&key]}));
@@ -2057,7 +2068,7 @@ impl App {
                     let session = self.session.as_mut().context("not logged in")?;
                     let loaded = session.with_relogin(|x| x.load_candidates(&paper))?;
                     if let Err(e) = self.cache.put_reviewers(&key, &loaded.0, &loaded.1) {
-                        eprintln!("docket: the Reviewers list could not be stored: {e:#}");
+                        eprintln!("shinsa: the Reviewers list could not be stored: {e:#}");
                     }
                     self.cands.insert(paper.id.clone(), loaded);
                     self.cands_stored.remove(&paper.id);
@@ -2141,7 +2152,7 @@ impl App {
                 let track = crate::history::History::load().record_with(&site, &pin, &crate::marks::Marks::load());
                 Ok(json!({"person": person, "track": track}))
             }
-            // What Docket has seen of a reviewer's requests (history.rs).
+            // What Shinsa has seen of a reviewer's requests (history.rs).
             "track" => {
                 let site = self.session.as_ref().map(|s| s.site().to_string()).unwrap_or_default();
                 Ok(json!({"track": crate::history::History::load().record_with(&site, &s("pin"), &crate::marks::Marks::load())}))
@@ -2320,6 +2331,13 @@ impl App {
                     }
                     cfg.dock = d;
                 }
+                if let Some(v) = get("icon") {
+                    let i: String = serde_json::from_value(v)?;
+                    if !crate::icons::known(&i) {
+                        bail!("unknown icon '{i}'");
+                    }
+                    cfg.icon = if i == crate::icons::ICONS[0].0 { String::new() } else { i };
+                }
                 if let Some(v) = get("automation") {
                     let a: creds::Automation = serde_json::from_value(v)?;
                     if a.hours.is_some_and(|[f, t]| f > 23 || t > 24) {
@@ -2370,7 +2388,7 @@ impl App {
                     let on: bool = serde_json::from_value(v)?;
                     creds::set_open_at_login(on, &std::env::current_exe()?)?;
                     if on {
-                        // Opening at login is only useful if Docket can log in by itself.
+                        // Opening at login is only useful if Shinsa can log in by itself.
                         cfg.auto_login = true;
                     }
                 }
@@ -2629,13 +2647,13 @@ impl App {
             }
             "settings_export" => {
                 let doc = creds::export_settings()?;
-                let path = unique_download(&format!("Docket settings {}.json", chrono::Local::now().format("%Y-%m-%d")))?;
+                let path = unique_download(&format!("Shinsa settings {}.json", chrono::Local::now().format("%Y-%m-%d")))?;
                 std::fs::write(&path, serde_json::to_vec_pretty(&doc)?)?;
                 reveal(&path, "finder")?;
                 Ok(json!({"path": path}))
             }
             "settings_import" => {
-                let doc: Value = serde_json::from_str(&s("text")).context("this file is not a Docket settings export")?;
+                let doc: Value = serde_json::from_str(&s("text")).context("this file is not a Shinsa settings export")?;
                 let backup = creds::import_settings(&doc)?;
                 // Start again from the imported settings: log out, reload the schedules.
                 if let Some(mut x) = self.session.take() {
@@ -3124,7 +3142,7 @@ fn marks_json(m: &crate::marks::Marks, site: &str) -> Value {
 /// The password saved for a login on another site (tests: the replay's).
 fn saved_password(site: &str, login: &str) -> Option<String> {
     if cfg!(test) {
-        return std::env::var("DOCKET_TEST_OTHER_PASSWORD").ok();
+        return std::env::var("SHINSA_TEST_OTHER_PASSWORD").ok();
     }
     creds::get_password(&creds::account(site, login))
 }
@@ -3244,13 +3262,13 @@ mod tests {
     /// Same API calls the page makes, against the replay server (see replay_test.rs).
     #[test]
     fn stored_site_copy() {
-        let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+        let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
         let _guard = creds::folder_lock();
         let (base, _) = crate::replay_test::serve(dir);
-        let cfg = std::env::temp_dir().join(format!("docket-test-{}", std::process::id()));
+        let cfg = std::env::temp_dir().join(format!("shinsa-test-{}", std::process::id()));
         unsafe {
-            std::env::set_var("DOCKET_PORTAL", format!("{base}/conferences/scripts/"));
-            std::env::set_var("DOCKET_CONFIG_DIR", &cfg);
+            std::env::set_var("SHINSA_PORTAL", format!("{base}/conferences/scripts/"));
+            std::env::set_var("SHINSA_CONFIG_DIR", &cfg);
         }
         let _ = std::fs::remove_dir_all(cfg.join("site-cache"));
         let mut app = App::new(None, "t".into(), 0);
@@ -3299,13 +3317,13 @@ mod tests {
     #[ignore]
     fn ui_replay() {
         use crate::replay_test::{x, xn};
-        let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+        let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
         let _guard = creds::folder_lock();
         let (base, seen) = crate::replay_test::serve(dir);
-        let cfg = std::env::temp_dir().join(format!("docket-test-{}", std::process::id()));
+        let cfg = std::env::temp_dir().join(format!("shinsa-test-{}", std::process::id()));
         unsafe {
-            std::env::set_var("DOCKET_PORTAL", format!("{base}/conferences/scripts/"));
-            std::env::set_var("DOCKET_CONFIG_DIR", &cfg);
+            std::env::set_var("SHINSA_PORTAL", format!("{base}/conferences/scripts/"));
+            std::env::set_var("SHINSA_CONFIG_DIR", &cfg);
         }
         let mut app = App::new(None, "t".into(), 0);
         let st = app.api("login", json!({"login_id": "someone@example.org", "password": "x"})).unwrap();
@@ -3363,7 +3381,7 @@ mod tests {
         let mut conf = creds::load_config();
         conf.logins.insert("ifac-sms.org".into(), "someone@example.org".into());
         creds::save_config(&conf).unwrap();
-        unsafe { std::env::set_var("DOCKET_TEST_OTHER_PASSWORD", "x") };
+        unsafe { std::env::set_var("SHINSA_TEST_OTHER_PASSWORD", "x") };
         // "All sites": this site's rows at once, the other site's from a background read.
         let first = app.api("load", json!({"include_all": true, "scope": "all"})).unwrap();
         assert_eq!(first["pending"], true);
@@ -3506,7 +3524,7 @@ mod tests {
         assert_eq!(again["site"], "css.paperplaza.net");
         // A site without a password is named, not an error, when another connects.
         app.api("logout", json!({})).unwrap();
-        unsafe { std::env::remove_var("DOCKET_TEST_OTHER_PASSWORD") };
+        unsafe { std::env::remove_var("SHINSA_TEST_OTHER_PASSWORD") };
         let st = app.api("connect", json!({"passwords": {"css.paperplaza.net": "x"}})).unwrap();
         assert_eq!(st["logged_in"], true);
         assert_eq!(st["need_password"][0]["host"], "ifac-sms.org");
@@ -3519,7 +3537,7 @@ mod tests {
         app.api("role", json!({"command": "Access_597_4"})).unwrap();
         app.api("load", json!({})).unwrap();
 
-        // PaperPlaza's letters as message templates, with Docket's placeholders.
+        // PaperPlaza's letters as message templates, with Shinsa's placeholders.
         let letters = app.api("site_letters", json!({})).unwrap();
         let names: Vec<&str> = letters["templates"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["PaperPlaza: thanks for agreeing to review", "PaperPlaza: thanks for the review", "PaperPlaza: confirmation request", "PaperPlaza: review reminder"]);

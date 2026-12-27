@@ -1,7 +1,7 @@
 //! Notifications about the reviews: one has come in, one is past its due
 //! date, or all the reviews of a paper's current version are in. Each is
 //! told once (remembered in alerts.json); what is already the case the
-//! first time Docket looks is not told.
+//! first time Shinsa looks is not told.
 
 use crate::creds;
 use crate::history::{Arrived, is_received};

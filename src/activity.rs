@@ -1,4 +1,4 @@
-//! A log of what Docket sent or changed by itself (automatic invitations and
+//! A log of what Shinsa sent or changed by itself (automatic invitations and
 //! cancellations, site notes), for the Activity tab of the settings.
 
 use crate::creds;

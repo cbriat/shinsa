@@ -1,6 +1,6 @@
-//! Docket on Windows: a background program with an icon near the clock (the
+//! Shinsa on Windows: a background program with an icon near the clock (the
 //! notification area). The interface is the browser page of `ui`; the icon
-//! opens it, shows the automation status and quits. Starting docket.exe again
+//! opens it, shows the automation status and quits. Starting shinsa.exe again
 //! opens the browser on the copy already running.
 
 use crate::{creds, scheduler, ui};
@@ -25,13 +25,13 @@ fn lock_path() -> PathBuf {
     creds::config_dir().join("running.json")
 }
 
-/// The address of a copy of Docket already running, if it answers.
+/// The address of a copy of Shinsa already running, if it answers.
 fn running_url() -> Option<String> {
     let v: Value = serde_json::from_slice(&std::fs::read(lock_path()).ok()?).ok()?;
     let url = v["url"].as_str()?.to_string();
     let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(3)).build().ok()?;
     let page = client.get(&url).send().ok()?.text().ok()?;
-    page.contains("<title>Docket</title>").then_some(url)
+    page.contains("<title>Shinsa</title>").then_some(url)
 }
 
 /// Open the page in the default browser.
@@ -40,11 +40,11 @@ fn open(url: &str) {
     let _ = std::process::Command::new("explorer.exe").raw_arg(format!("\"{url}\"")).spawn();
 }
 
-/// Whether a window title is the Docket page's: "Docket - Google Chrome",
-/// "Docket — Mozilla Firefox", "Docket and 2 more pages - Microsoft Edge"…
-/// (a tab that stepped aside is titled "Moved — Docket").
-fn docket_title(title: &str) -> bool {
-    title.strip_prefix("Docket").is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+/// Whether a window title is the Shinsa page's: "Shinsa - Google Chrome",
+/// "Shinsa — Mozilla Firefox", "Shinsa and 2 more pages - Microsoft Edge"…
+/// (a tab that stepped aside is titled "Moved — Shinsa").
+fn shinsa_title(title: &str) -> bool {
+    title.strip_prefix("Shinsa").is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
 }
 
 /// Whether a program is a web browser, from its file name.
@@ -57,7 +57,7 @@ fn browser_exe(path: &str) -> bool {
     BROWSERS.contains(&name.as_str())
 }
 
-/// Bring forward the browser window showing Docket (its tab must be the one
+/// Bring forward the browser window showing Shinsa (its tab must be the one
 /// shown in that window). False when there is none, or Windows refuses.
 fn focus_browser_tab() -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
@@ -86,7 +86,7 @@ fn focus_browser_tab() -> bool {
         }
         let mut buf = [0u16; 512];
         let n = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
-        if !docket_title(&String::from_utf16_lossy(&buf[..n.max(0) as usize])) || !browser_exe(&unsafe { exe_of(hwnd) }) {
+        if !shinsa_title(&String::from_utf16_lossy(&buf[..n.max(0) as usize])) || !browser_exe(&unsafe { exe_of(hwnd) }) {
             return 1;
         }
         unsafe { *(found as *mut HWND) = hwnd };
@@ -106,7 +106,7 @@ fn focus_browser_tab() -> bool {
     }
 }
 
-/// Show Docket: bring its open tab forward if a page is open, else open one.
+/// Show Shinsa: bring its open tab forward if a page is open, else open one.
 fn show(url: &str, page_open: bool) {
     if !(page_open && focus_browser_tab()) {
         open(url);
@@ -123,7 +123,7 @@ fn api_within(url: &str, name: &str, body: Value, timeout: Duration) -> Result<V
     let client = reqwest::blocking::Client::builder().timeout(timeout).build()?;
     let text = client
         .post(format!("{base}/api/{name}"))
-        .header("X-Docket-Token", token)
+        .header("X-Shinsa-Token", token)
         .header("Content-Type", "application/json")
         .body(body.to_string())
         .send()?
@@ -164,7 +164,7 @@ fn status_line() -> String {
         1 => "1 automatic invitation active".to_string(),
         n => format!("{n} automatic invitations active"),
     };
-    if cfg.automation.paused { format!("Automation paused · {inv}") } else { format!("Docket · {inv}") }
+    if cfg.automation.paused { format!("Automation paused · {inv}") } else { format!("Shinsa · {inv}") }
 }
 
 /// A page that said it was there this recently is still open (pages say so
@@ -216,12 +216,15 @@ pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
     });
 
     let status = MenuItem::with_id("status", status_line(), false, None);
-    let open_item = MenuItem::with_id("open", "Open Docket", true, None);
+    let open_item = MenuItem::with_id("open", "Open Shinsa", true, None);
     let pause = CheckMenuItem::with_id("pause", "Pause All Automation", true, creds::load_config().automation.paused, None);
-    let quit = MenuItem::with_id("quit", "Quit Docket", true, None);
+    let quit = MenuItem::with_id("quit", "Quit Shinsa", true, None);
     let menu = Menu::new();
     menu.append_items(&[&status, &PredefinedMenuItem::separator(), &open_item, &pause, &PredefinedMenuItem::separator(), &quit])?;
-    let icon = Icon::from_rgba(include_bytes!("../assets/icon/tray.rgba").to_vec(), 32, 32)?;
+    // The icon chosen in the settings (followed on each refresh).
+    let tray_icon = |name: &str| Icon::from_rgba(crate::icons::rgba32(name).to_vec(), 32, 32);
+    let mut icon_name = crate::icons::name(&creds::load_config().icon);
+    let icon = tray_icon(icon_name)?;
     let mut tray = None;
     let mut last_open: Option<Instant> = None;
 
@@ -232,7 +235,7 @@ pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
             Event::NewEvents(StartCause::Init) => {
                 match TrayIconBuilder::new()
                     .with_icon(icon.clone())
-                    .with_tooltip("Docket — click to open")
+                    .with_tooltip("Shinsa — click to open")
                     .with_menu(Box::new(menu.clone()))
                     .with_menu_on_left_click(false)
                     .build()
@@ -241,7 +244,7 @@ pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
                     Err(e) => crate::activity::add("", "", "", "problem", "", &format!("cannot show the icon near the clock: {e:#}"), false),
                 }
             }
-            // A left click opens Docket (once, even for a double click).
+            // A left click opens Shinsa (once, even for a double click).
             Event::UserEvent(UserEvent::Tray(TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. })) => {
                 if last_open.is_none_or(|t| t.elapsed() > Duration::from_millis(1500)) {
                     last_open = Some(Instant::now());
@@ -251,7 +254,15 @@ pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
             Event::UserEvent(UserEvent::Tray(_)) => {}
             Event::UserEvent(UserEvent::Refresh) => {
                 status.set_text(status_line());
-                pause.set_checked(creds::load_config().automation.paused);
+                let cfg = creds::load_config();
+                pause.set_checked(cfg.automation.paused);
+                let chosen = crate::icons::name(&cfg.icon);
+                if chosen != icon_name {
+                    icon_name = chosen;
+                    if let (Some(t), Ok(i)) = (&tray, tray_icon(chosen)) {
+                        let _ = t.set_icon(Some(i));
+                    }
+                }
             }
             Event::UserEvent(UserEvent::Menu(e)) => match e.id().as_ref() {
                 "open" => show(&url, ui::page_seen_within(PAGE_OPEN)),

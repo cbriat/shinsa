@@ -220,7 +220,7 @@ mod tests {
 
     #[test]
     fn kept_between_starts_and_forgotten() {
-        let dir = std::env::temp_dir().join(format!("docket-sitecache-{}-a", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("shinsa-sitecache-{}-a", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut c = SiteCache::open(Some(dir.clone()));
         c.put_list("site|j|AE|false", json!({"mode": "editor", "papers": [{"id": "1"}], "warnings": ["old problem"]})).unwrap();
@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn reviewers_and_people_go_stale() {
-        let dir = std::env::temp_dir().join(format!("docket-sitecache-{}-b", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("shinsa-sitecache-{}-b", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut c = SiteCache::open(Some(dir.clone()));
         c.put_person("site|123", &person("123")).unwrap();

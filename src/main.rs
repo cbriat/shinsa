@@ -1,4 +1,4 @@
-// On Windows, docket.exe runs in the background with an icon near the clock:
+// On Windows, shinsa.exe runs in the background with an icon near the clock:
 // no console window (the commands below attach to the console they are typed in).
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
@@ -19,6 +19,7 @@ mod marks;
 mod today;
 mod texts;
 mod update;
+mod icons;
 mod memos;
 mod history;
 mod sitecache;
@@ -36,26 +37,26 @@ use anyhow::{Context, Result, bail};
 use papercept::Session;
 use std::path::PathBuf;
 
-const USAGE: &str = "Docket
+const USAGE: &str = "Shinsa
 
 Usage:
-  docket [--trace DIR] [--no-browser]
+  shinsa [--trace DIR] [--no-browser]
                               Start the app in your browser (default from a terminal)
-  docket app [--background] [--trace DIR]
-                              Start the app in its own windows (what Docket.app does);
+  shinsa app [--background] [--trace DIR]
+                              Start the app in its own windows (what Shinsa.app does);
                               --background starts it in the menu bar only. On Windows:
                               in the background with an icon near the clock (what
-                              double-clicking docket.exe does), opening the browser
+                              double-clicking shinsa.exe does), opening the browser
                               unless --background
-  docket list [--trace DIR]      Log in from the terminal and print all reviews (read-only)
-  docket run-schedules [--viewer] [--trace DIR]
+  shinsa list [--trace DIR]      Log in from the terminal and print all reviews (read-only)
+  shinsa run-schedules [--viewer] [--trace DIR]
                               Check the automatic invitations and send the site notes
                               (thanks, confirmation requests, reminders) once, using the
                               login and password saved in the Keychain (for cron/launchd).
                               Follows Settings → Automation (pause, sending hours).
                               With --viewer nothing is sent; the log says what would be.
-  docket parse FILE.html...      Show what the tool reads from saved PaperPlaza pages
-  docket forget                  Remove the saved passwords from the Keychain
+  shinsa parse FILE.html...      Show what the tool reads from saved PaperPlaza pages
+  shinsa forget                  Remove the saved passwords from the Keychain
 
 --trace DIR saves every page fetched and every form sent (password redacted)
 to DIR, for troubleshooting. The files contain confidential review data.";
@@ -79,14 +80,14 @@ fn main() {
 fn message_box(text: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
     let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
-    let (text, title) = (wide(text), wide("Docket"));
+    let (text, title) = (wide(text), wide("Shinsa"));
     unsafe {
         MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR);
     }
 }
 
 fn run() -> Result<()> {
-    if !cfg!(test) && std::env::var_os("DOCKET_CONFIG_DIR").is_none() {
+    if !cfg!(test) && std::env::var_os("SHINSA_CONFIG_DIR").is_none() {
         creds::migrate_old_settings();
     }
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -120,7 +121,7 @@ fn run() -> Result<()> {
     }
 }
 
-/// Started as Docket.app (the binary is in Docket.app/Contents/MacOS).
+/// Started as Shinsa.app (the binary is in Shinsa.app/Contents/MacOS).
 fn in_app_bundle() -> bool {
     std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
 }

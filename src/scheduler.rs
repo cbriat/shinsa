@@ -8,7 +8,7 @@
 //! once `needed` reviewers have accepted. Optionally, an invitation from the
 //! list (sent automatically or by hand) still unanswered after
 //! `no_answer_days` stops counting as invited, so the next name is invited.
-//! Docket never cancels a review request: that one stays open on PaperPlaza
+//! Shinsa never cancels a review request: that one stays open on PaperPlaza
 //! (an acceptance still counts) until the editor cancels it. Reviews
 //! requested by hand for names not in the list count toward the totals.
 
@@ -393,7 +393,7 @@ pub fn apply_marks(s: &mut Schedule, marks: &crate::marks::Marks) {
 const MARKED: &str = "marked “";
 
 /// The limits of Settings → Invitations on how busy a reviewer may be
-/// (open reviews with you, days since the last request) and what Docket
+/// (open reviews with you, days since the last request) and what Shinsa
 /// has seen of the reviewers.
 pub struct Busy {
     pub history: crate::history::History,
@@ -566,7 +566,7 @@ pub(crate) fn notify(kind: Notice, subtitle: &str, text: &str) {
         return;
     }
     let q = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
-    let script = format!("display notification \"{}\" with title \"Docket\" subtitle \"{}\"", q(text), q(subtitle));
+    let script = format!("display notification \"{}\" with title \"Shinsa\" subtitle \"{}\"", q(text), q(subtitle));
     let _ = std::process::Command::new("osascript").arg("-e").arg(script).spawn();
 }
 

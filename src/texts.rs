@@ -1,6 +1,6 @@
 //! Texts kept for searching (Settings → Accounts & data, off unless turned
 //! on): the reviews, the other reviews of papers you reviewed and the
-//! archive items (decisions, letters, drafts, messages) Docket has shown you.
+//! archive items (decisions, letters, drafts, messages) Shinsa has shown you.
 //! Only on this computer: never in a settings export, never sent anywhere.
 //! Confidential comments to the editor are kept too, as the review showed them.
 

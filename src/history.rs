@@ -1,9 +1,9 @@
-//! What Docket has seen of each review request, so that a reviewer's track
+//! What Shinsa has seen of each review request, so that a reviewer's track
 //! record (how often they declined, how late they were, how many reminders
 //! they needed) still covers papers that have left the workspace, and so that
 //! a review that has just come in can be told from one read for the first time.
 //!
-//! Built only from the review lists Docket reads anyway (and the dates of a
+//! Built only from the review lists Shinsa reads anyway (and the dates of a
 //! Review Details page when one is opened). Kept in this computer's settings
 //! folder (and in a settings export); nothing is sent anywhere.
 
@@ -250,7 +250,7 @@ impl Load {
 
 pub const LOAD_REASON: &str = "already ";
 
-/// A reviewer's track record, from what Docket has seen.
+/// A reviewer's track record, from what Shinsa has seen.
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
 pub struct Record {
     pub requests: usize,
@@ -258,7 +258,7 @@ pub struct Record {
     pub declined: usize,
     pub canceled: usize,
     pub open: usize,
-    /// Received reviews whose due date Docket saw: how many came after it,
+    /// Received reviews whose due date Shinsa saw: how many came after it,
     /// and by how many days on average.
     pub timed: usize,
     pub late: usize,

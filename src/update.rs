@@ -1,5 +1,5 @@
-//! Is there a newer release of Docket? Asks GitHub at most once a day (when
-//! Settings → General allows it), with nothing but Docket's name and version.
+//! Is there a newer release of Shinsa? Asks GitHub at most once a day (when
+//! Settings → General allows it), with nothing but Shinsa's name and version.
 //! Nothing is downloaded or installed: the page links to the release.
 
 use crate::creds;
@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-const LATEST: &str = "https://api.github.com/repos/cbriat/docket/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/cbriat/shinsa/releases/latest";
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -46,16 +46,16 @@ pub fn newer(current: &str, tag: &str) -> bool {
 
 /// The latest release's tag and page.
 fn ask_github() -> Result<(String, String)> {
-    if cfg!(test) || std::env::var_os("DOCKET_NO_UPDATE_CHECK").is_some() {
+    if cfg!(test) || std::env::var_os("SHINSA_NO_UPDATE_CHECK").is_some() {
         anyhow::bail!("not asked (test run)");
     }
     let client = reqwest::blocking::Client::builder()
-        .user_agent(format!("Docket/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("Shinsa/{}", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(6))
         .build()?;
     let v: Value = serde_json::from_str(&client.get(LATEST).header("Accept", "application/vnd.github+json").send()?.error_for_status()?.text()?)?;
     let tag = v.get("tag_name").and_then(Value::as_str).context("no release tag in GitHub's answer")?.to_string();
-    let url = v.get("html_url").and_then(Value::as_str).unwrap_or("https://github.com/cbriat/docket/releases").to_string();
+    let url = v.get("html_url").and_then(Value::as_str).unwrap_or("https://github.com/cbriat/shinsa/releases").to_string();
     Ok((tag, url))
 }
 

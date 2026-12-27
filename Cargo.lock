@@ -809,38 +809,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "docket"
-version = "0.6.0"
-dependencies = [
- "anyhow",
- "base64",
- "block2",
- "chrono",
- "encoding_rs",
- "keyring",
- "muda",
- "objc2",
- "objc2-app-kit",
- "objc2-event-kit",
- "objc2-foundation",
- "objc2-pdf-kit",
- "percent-encoding",
- "regex",
- "reqwest",
- "rpassword",
- "scraper",
- "security-framework",
- "serde",
- "serde_json",
- "tao",
- "tiny_http",
- "tray-icon",
- "windows-sys 0.61.2",
- "winresource",
- "wry",
-]
-
-[[package]]
 name = "document-features"
 version = "0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3401,6 +3369,38 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
  "digest",
+]
+
+[[package]]
+name = "shinsa"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "block2",
+ "chrono",
+ "encoding_rs",
+ "keyring",
+ "muda",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-event-kit",
+ "objc2-foundation",
+ "objc2-pdf-kit",
+ "percent-encoding",
+ "regex",
+ "reqwest",
+ "rpassword",
+ "scraper",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "tao",
+ "tiny_http",
+ "tray-icon",
+ "windows-sys 0.61.2",
+ "winresource",
+ "wry",
 ]
 
 [[package]]

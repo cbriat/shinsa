@@ -669,7 +669,7 @@ pub fn offered(session: &mut Session, kind: Kind) -> Result<(Vec<Due>, String)> 
 }
 
 /// Send notes of `kind` by hand to the reviews `ids` of the open journal
-/// (`letter`: a text with Docket's placeholders instead of the site's
+/// (`letter`: a text with Shinsa's placeholders instead of the site's
 /// letter). Recorded like the automatic ones. Returns one line per note.
 pub fn send_by_hand(session: &mut Session, kind: Kind, ids: &[String], letter: Option<String>, copy: bool, attach: bool) -> Result<Vec<String>> {
     if let Some(l) = &letter {
@@ -828,7 +828,7 @@ mod tests {
         ];
         assert_eq!(fields(&n.due_repeat(&place, Kind::Confirm, &list, today)), ["2", "4"], "1 too recent; 3 asked 5 days ago; 5 asked twice already");
         n.done.push(done("css.paperplaza.net", Kind::Confirm, "2", day(11, 24)));
-        assert_eq!(fields(&n.due_repeat(&place, Kind::Confirm, &list, today)), ["4"], "Docket's own request counts too");
+        assert_eq!(fields(&n.due_repeat(&place, Kind::Confirm, &list, today)), ["4"], "Shinsa's own request counts too");
         assert!(n.due_repeat(&place, Kind::Remind, &list, today).is_empty(), "reminders are off");
     }
 

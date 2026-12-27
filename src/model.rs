@@ -367,7 +367,7 @@ pub struct TagDetails {
     pub scope: String,
     /// Every line of the box, as shown.
     pub lines: Vec<[String; 2]>,
-    /// "My eyes only": the only tags Docket changes or deletes.
+    /// "My eyes only": the only tags Shinsa changes or deletes.
     pub private: bool,
 }
 

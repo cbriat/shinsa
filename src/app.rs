@@ -1,15 +1,15 @@
-//! Docket in its own macOS windows: the page of the browser version, shown in
+//! Shinsa in its own macOS windows: the page of the browser version, shown in
 //! WebKit windows (wry/tao) with a native menu bar and an icon in the menu bar
 //! at the top of the screen. The page asks for more windows through
 //! `window.ipc.postMessage`; the local server stays the same.
 //!
 //! The main window reports what it shows ("menus"), so the Journal, Reviews,
 //! Invitations and View menus and the menu-bar icon's menu follow it; their
-//! items are sent back to that page as `docketEvent("menu", …)`.
+//! items are sent back to that page as `shinsaEvent("menu", …)`.
 //!
 //! The Dock icon (Settings → General) is shown while a window is open (by default), always, or
 //! never. macOS shows an app's menus only while it has a Dock icon, so with
-//! "never" the menu-bar icon is the way to Docket's commands.
+//! "never" the menu-bar icon is the way to Shinsa's commands.
 
 use crate::creds;
 use anyhow::{Context, Result};
@@ -26,8 +26,8 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWi
 use tao::window::{Window, WindowBuilder, WindowId};
 use objc2::{AnyThread, MainThreadMarker, MainThreadOnly};
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplication, NSAutoresizingMaskOptions, NSView, NSWindow};
-use objc2_foundation::{NSString, NSURL};
+use objc2_app_kit::{NSApplication, NSAutoresizingMaskOptions, NSImage, NSView, NSWindow};
+use objc2_foundation::{NSData, NSString, NSURL};
 use objc2_pdf_kit::{PDFDocument, PDFView};
 use tao::platform::macos::WindowExtMacOS;
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -130,7 +130,7 @@ struct Win {
     guard: bool,
 }
 
-/// What a window shows: Docket's page, or a PDF in PDFKit's viewer (as in
+/// What a window shows: Shinsa's page, or a PDF in PDFKit's viewer (as in
 /// Preview; WebKit in these windows showed PDFs as a blank page).
 enum View {
     Web(WebView),
@@ -181,7 +181,7 @@ const FIND: &str = "find";
 /// `background`: started at login, in the menu bar only (the main window
 /// stays hidden until opened from the menu-bar icon).
 pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
-    // If Docket.app moved since "Open at login" was turned on, follow it.
+    // If Shinsa.app moved since "Open at login" was turned on, follow it.
     if let (true, Ok(exe)) = (creds::open_at_login(), std::env::current_exe()) {
         let _ = creds::set_open_at_login(true, &exe);
     }
@@ -226,18 +226,19 @@ pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
                 // icon's menu (where minimized windows are, when they go into the
                 // app's icon).
                 shell.menus.window.set_as_windows_menu_for_nsapp();
-                if cfg!(debug_assertions) || std::env::var_os("DOCKET_DEBUG_WINDOWS").is_some() {
+                if cfg!(debug_assertions) || std::env::var_os("SHINSA_DEBUG_WINDOWS").is_some() {
                     let has = MainThreadMarker::new().is_some_and(|m| NSApplication::sharedApplication(m).windowsMenu().is_some());
-                    eprintln!("docket: Window menu set for macOS: {has}");
+                    eprintln!("shinsa: Window menu set for macOS: {has}");
                 }
                 shell.refresh_menus();
+                set_dock_icon(&crate::creds::load_config().icon);
                 // The menu-bar icon can only be made once the event loop runs.
                 match shell.make_tray() {
                     Ok(t) => shell.tray = Some(t),
                     Err(e) => eprintln!("cannot show the menu-bar icon: {e:#}"),
                 }
                 let url = shell.base.clone();
-                match shell.open(target, "main", &url, "Docket", 1280.0, 860.0) {
+                match shell.open(target, "main", &url, "Shinsa", 1280.0, 860.0) {
                     Ok(id) => shell.main = Some(id),
                     Err(e) => {
                         eprintln!("error: cannot open the window: {e:#}");
@@ -276,7 +277,7 @@ pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
                 shell.update_dock(target);
             }
             // A left click on the menu-bar icon shows its menu, a double click opens
-            // Docket: the menu waits for the double-click time (macOS sends no
+            // Shinsa: the menu waits for the double-click time (macOS sends no
             // double-click event for these icons). A right click shows the menu at once.
             Event::UserEvent(UserEvent::Tray(TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Down, .. })) => {
                 shell.tray_clicks += 1;
@@ -451,22 +452,22 @@ fn view_items(st: &MenuState) -> Items {
 fn build_menu() -> Result<(Menu, Menus)> {
     let cmd = |m: Modifiers, c: Code| Some(Accelerator::new(m, c));
     let shift = Modifiers::META | Modifiers::SHIFT;
-    let about = AboutMetadata { name: Some("Docket".into()), version: Some(env!("CARGO_PKG_VERSION").into()), ..Default::default() };
+    let about = AboutMetadata { name: Some("Shinsa".into()), version: Some(env!("CARGO_PKG_VERSION").into()), ..Default::default() };
     let app = Submenu::with_items(
-        "Docket",
+        "Shinsa",
         true,
         &[
-            &PredefinedMenuItem::about(Some("About Docket"), Some(about)),
+            &PredefinedMenuItem::about(Some("About Shinsa"), Some(about)),
             &PredefinedMenuItem::separator(),
             &MenuItem::with_id(format!("{PAGE}settings"), "Settings…", true, cmd(Modifiers::META, Code::Comma)),
             &PredefinedMenuItem::separator(),
             &PredefinedMenuItem::services(None),
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::hide(Some("Hide Docket")),
+            &PredefinedMenuItem::hide(Some("Hide Shinsa")),
             &PredefinedMenuItem::hide_others(None),
             &PredefinedMenuItem::show_all(None),
             &PredefinedMenuItem::separator(),
-            &MenuItem::with_id(QUIT, "Quit Docket", true, cmd(Modifiers::META, Code::KeyQ)),
+            &MenuItem::with_id(QUIT, "Quit Shinsa", true, cmd(Modifiers::META, Code::KeyQ)),
         ],
     )?;
     let file_items = vec![
@@ -542,7 +543,7 @@ impl Shell {
         Ok(b.build(target)?)
     }
 
-    /// Open a window of `kind` showing Docket's page at `url`.
+    /// Open a window of `kind` showing Shinsa's page at `url`.
     fn open(&mut self, target: &EventLoopWindowTarget<UserEvent>, kind: &str, url: &str, title: &str, width: f64, height: f64) -> Result<WindowId> {
         let window = self.new_window(target, kind, title, width, height)?;
         let id = window.id();
@@ -598,7 +599,7 @@ impl Shell {
         Ok(id)
     }
 
-    /// Close a window. The main one is only hidden: Docket keeps running from
+    /// Close a window. The main one is only hidden: Shinsa keeps running from
     /// the menu-bar icon (automatic invitations go on), and it keeps its page.
     fn close(&mut self, id: WindowId) {
         self.remember(id);
@@ -627,7 +628,7 @@ impl Shell {
     }
 
     /// Put every open window in the Window menu, and so in the Dock icon's
-    /// menu: macOS can leave out those opened while Docket had no Dock icon.
+    /// menu: macOS can leave out those opened while Shinsa had no Dock icon.
     fn list_windows(&self) {
         let Some(mtm) = MainThreadMarker::new() else { return };
         let app = NSApplication::sharedApplication(mtm);
@@ -664,6 +665,9 @@ impl Shell {
         if self.regular != Some(regular) {
             self.regular = Some(regular);
             target.set_activation_policy_at_runtime(if regular { ActivationPolicy::Regular } else { ActivationPolicy::Accessory });
+            if regular {
+                set_dock_icon(&crate::creds::load_config().icon);
+            }
             self.list_windows();
             if let (true, Some(w)) = (regular, self.focused.and_then(|f| self.wins.get(&f)).filter(|w| w.window.is_visible())) {
                 w.window.set_focus();
@@ -674,7 +678,7 @@ impl Shell {
     fn make_tray(&self) -> Result<TrayIcon> {
         // A black glyph that macOS tints for the menu bar (assets/icon/menubar.swift).
         let icon = Icon::from_rgba(include_bytes!("../assets/icon/menubar.rgba").to_vec(), 44, 44)?;
-        Ok(TrayIconBuilder::new().with_icon_templated(icon).with_tooltip("Docket — double-click to open").with_menu(Box::new(self.tray_menu()?)).with_menu_on_left_click(false).build()?)
+        Ok(TrayIconBuilder::new().with_icon_templated(icon).with_tooltip("Shinsa — double-click to open").with_menu(Box::new(self.tray_menu()?)).with_menu_on_left_click(false).build()?)
     }
 
     /// The menu of the menu-bar icon: a summary and the everyday commands.
@@ -704,7 +708,7 @@ impl Shell {
             item("none", auto, false),
             item("none", notes, false),
             sep(),
-            item(SHOW_MAIN, "Open Docket", true),
+            item(SHOW_MAIN, "Open Shinsa", true),
             item(CLOSE_OTHERS, "Close Other Windows", true),
             item(format!("{PAGE}calendar"), "Calendar…", true),
             sep(),
@@ -720,7 +724,7 @@ impl Shell {
             item(format!("{PAGE}settings"), "Settings…", true),
         ];
         let menu = Menu::with_items(&refs(&items))?;
-        menu.append_items(&[&journal, &PredefinedMenuItem::separator(), &MenuItem::with_id(QUIT, "Quit Docket", true, None)])?;
+        menu.append_items(&[&journal, &PredefinedMenuItem::separator(), &MenuItem::with_id(QUIT, "Quit Shinsa", true, None)])?;
         Ok(menu)
     }
 
@@ -736,7 +740,7 @@ impl Shell {
                 Ok(m) => t.set_menu(Some(Box::new(m))),
                 Err(e) => eprintln!("cannot update the menu-bar icon: {e:#}"),
             }
-            let tip = if st.mode == "editor" { format!("Docket — {}: {} overdue, {} unanswered", st.journal, st.overdue, st.unanswered) } else { "Docket".into() };
+            let tip = if st.mode == "editor" { format!("Shinsa — {}: {} overdue, {} unanswered", st.journal, st.overdue, st.unanswered) } else { "Shinsa".into() };
             let _ = t.set_tooltip(Some(tip));
         }
     }
@@ -753,7 +757,7 @@ impl Shell {
 
     fn send_menu(&self, to: Option<WindowId>, action: &str, arg: &str) {
         if let Some(View::Web(web)) = to.and_then(|id| self.wins.get(&id)).map(|w| &w.view) {
-            let _ = web.evaluate_script(&format!("window.docketEvent && window.docketEvent('menu', {})", json!({"action": action, "arg": arg})));
+            let _ = web.evaluate_script(&format!("window.shinsaEvent && window.shinsaEvent('menu', {})", json!({"action": action, "arg": arg})));
         }
     }
 
@@ -766,7 +770,7 @@ impl Shell {
         // Unsaved changes: the page asks whether to save, then closes itself.
         if let Some(w) = id.and_then(|i| self.wins.get(&i)).filter(|w| w.guard && !w.busy) {
             if let View::Web(web) = &w.view {
-                let _ = web.evaluate_script("window.docketEvent && window.docketEvent('close-request', null)");
+                let _ = web.evaluate_script("window.shinsaEvent && window.shinsaEvent('close-request', null)");
             }
             w.window.set_focus();
             return true;
@@ -774,7 +778,7 @@ impl Shell {
         let busy: Vec<&Win> = self.wins.iter().filter(|(w, x)| x.busy && (id.is_none() || Some(**w) == id)).map(|(_, x)| x).collect();
         for w in &busy {
             if let View::Web(web) = &w.view {
-                let _ = web.evaluate_script("window.docketEvent && window.docketEvent('busy-close', null)");
+                let _ = web.evaluate_script("window.shinsaEvent && window.shinsaEvent('busy-close', null)");
             }
             w.window.set_focus();
         }
@@ -807,10 +811,10 @@ impl Shell {
                 self.open(target, &kind, &url, &m.title, m.width.max(480.0), m.height.max(360.0))?;
             }
             "pdf" => {
-                // Only files Docket downloaded itself.
+                // Only files Shinsa downloaded itself.
                 let path = PathBuf::from(&m.path);
                 if !path.starts_with(creds::files_dir()) {
-                    anyhow::bail!("not a Docket file: {}", m.path);
+                    anyhow::bail!("not a Shinsa file: {}", m.path);
                 }
                 self.open_pdf(target, path, &m.title)?;
             }
@@ -847,6 +851,10 @@ impl Shell {
                     self.page_command(target, c);
                 }
             }
+            "icon" => {
+                // Chosen in the settings (which saved it).
+                set_dock_icon(m.data.as_str().unwrap_or_default());
+            }
             "dock" => {
                 // Chosen in the settings (which saved it).
                 let mode = m.data.as_str().unwrap_or_default();
@@ -861,7 +869,7 @@ impl Shell {
                 }
             }
             "broadcast" => {
-                let js = format!("window.docketEvent && window.docketEvent({}, {})", Value::String(m.event.clone()), m.data);
+                let js = format!("window.shinsaEvent && window.shinsaEvent({}, {})", Value::String(m.event.clone()), m.data);
                 for (id, w) in &self.wins {
                     if let (true, View::Web(web)) = (*id != from, &w.view) {
                         let _ = web.evaluate_script(&js);
@@ -905,7 +913,7 @@ impl Shell {
             RELOAD => {
                 self.show_main(target);
                 if let Some(View::Web(web)) = self.main.and_then(|m| self.wins.get(&m)).map(|w| &w.view) {
-                    let _ = web.evaluate_script("window.docketEvent && window.docketEvent('reload', null)");
+                    let _ = web.evaluate_script("window.shinsaEvent && window.shinsaEvent('reload', null)");
                 }
             }
             ZOOM_IN | ZOOM_OUT | ZOOM_RESET => {
@@ -939,4 +947,17 @@ fn open_external(url: &str) {
     if ["https://", "http://", "mailto:"].iter().any(|s| lower.starts_with(s)) {
         let _ = std::process::Command::new("open").arg(url).spawn();
     }
+}
+
+/// The Dock icon while Shinsa runs: the icon chosen in the settings (none for
+/// the default, so the app's own icon). The app itself is not changed.
+fn set_dock_icon(chosen: &str) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    let name = crate::icons::name(chosen);
+    let image = (name != crate::icons::ICONS[0].0)
+        .then(|| NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(crate::icons::png(name))))
+        .flatten();
+    // SAFETY: called on the main thread with a valid image or none.
+    unsafe { app.setApplicationIconImage(image.as_deref()) };
 }

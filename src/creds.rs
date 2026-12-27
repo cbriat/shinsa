@@ -4,9 +4,14 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-const SERVICE: &str = "Docket";
-/// Keychain service and settings folder used before the tool was named Docket.
-const OLD_SERVICE: &str = "PaperPlaza Assistant";
+const SERVICE: &str = "Shinsa";
+/// Keychain services and settings folders of the earlier names: Docket (up
+/// to 0.6), and PaperPlaza Assistant before it. Moved to Shinsa's once.
+const OLD_SERVICES: [&str; 2] = ["Docket", "PaperPlaza Assistant"];
+/// The same folders' names on Linux.
+const OLD_DIRS: [&str; 2] = ["docket", "paperplaza-assistant"];
+/// The login item of Docket (before the name Shinsa).
+const OLD_LOGIN_ITEM: &str = "local.docket.Docket.login";
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Config {
@@ -40,7 +45,10 @@ pub struct Config {
     /// windows is open.
     #[serde(default)]
     pub dock: String,
-    /// Log in with the saved password when Docket starts (needed to open at login).
+    /// The app icon chosen (icons::ICONS; empty: the Ensō).
+    #[serde(default)]
+    pub icon: String,
+    /// Log in with the saved password when Shinsa starts (needed to open at login).
     #[serde(default)]
     pub auto_login: bool,
     /// Keep a copy of the sites' lists on this computer (sitecache.rs); None: on.
@@ -59,10 +67,10 @@ pub struct Config {
     /// How the table opens.
     #[serde(default)]
     pub table: TableDefaults,
-    /// Keep ~/Downloads/Docket deadlines.ics up to date whenever a list is read.
+    /// Keep ~/Downloads/Shinsa deadlines.ics up to date whenever a list is read.
     #[serde(default)]
     pub calendar_file: bool,
-    /// Look for a new release of Docket on GitHub once a day; None: on.
+    /// Look for a new release of Shinsa on GitHub once a day; None: on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_updates: Option<bool>,    /// Keep the reviews and archive items read, to search them (texts.rs).
     #[serde(default)]
@@ -131,7 +139,7 @@ impl Automation {
     }
 }
 
-/// Which macOS notifications Docket shows.
+/// Which macOS notifications Shinsa shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Notify {
@@ -260,8 +268,8 @@ impl Config {
     }
 }
 
-/// Label of the login item that opens Docket at login (in the menu bar).
-const LOGIN_ITEM: &str = "local.docket.Docket.login";
+/// Label of the login item that opens Shinsa at login (in the menu bar).
+const LOGIN_ITEM: &str = "local.shinsa.Shinsa.login";
 
 /// The user's home folder (USERPROFILE on Windows).
 pub fn home() -> PathBuf {
@@ -275,7 +283,7 @@ fn windows_dir(var: &str, fallback: &str) -> PathBuf {
 }
 
 fn login_item_path() -> PathBuf {
-    let dir = if cfg!(test) || std::env::var_os("DOCKET_CONFIG_DIR").is_some() {
+    let dir = if cfg!(test) || std::env::var_os("SHINSA_CONFIG_DIR").is_some() {
         config_dir().join("LaunchAgents")
     } else {
         home().join("Library/LaunchAgents")
@@ -283,7 +291,7 @@ fn login_item_path() -> PathBuf {
     dir.join(format!("{LOGIN_ITEM}.plist"))
 }
 
-/// Windows: the user's startup list (HKCU\…\Run), value "Docket".
+/// Windows: the user's startup list (HKCU\…\Run), value "Shinsa".
 #[cfg(windows)]
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -296,25 +304,25 @@ fn reg(args: &[&str]) -> Result<bool> {
     Ok(st.status.success())
 }
 
-/// Docket opens at login.
+/// Shinsa opens at login.
 pub fn open_at_login() -> bool {
     #[cfg(windows)]
-    if !cfg!(test) && std::env::var_os("DOCKET_CONFIG_DIR").is_none() {
-        return reg(&["query", RUN_KEY, "/v", "Docket"]).unwrap_or(false);
+    if !cfg!(test) && std::env::var_os("SHINSA_CONFIG_DIR").is_none() {
+        return reg(&["query", RUN_KEY, "/v", "Shinsa"]).unwrap_or(false);
     }
     login_item_path().exists()
 }
 
-/// Open Docket.app at login, in the menu bar only (`docket app --background`),
-/// or not. `exe` is Docket's program inside the app.
+/// Open Shinsa.app at login, in the menu bar only (`shinsa app --background`),
+/// or not. `exe` is Shinsa's program inside the app.
 pub fn set_open_at_login(on: bool, exe: &std::path::Path) -> Result<()> {
     #[cfg(windows)]
-    if !cfg!(test) && std::env::var_os("DOCKET_CONFIG_DIR").is_none() {
+    if !cfg!(test) && std::env::var_os("SHINSA_CONFIG_DIR").is_none() {
         if on {
             let cmd = format!("\"{}\" --background", exe.display());
-            anyhow::ensure!(reg(&["add", RUN_KEY, "/v", "Docket", "/t", "REG_SZ", "/d", &cmd, "/f"])?, "could not add Docket to the startup list");
+            anyhow::ensure!(reg(&["add", RUN_KEY, "/v", "Shinsa", "/t", "REG_SZ", "/d", &cmd, "/f"])?, "could not add Shinsa to the startup list");
         } else if open_at_login() {
-            anyhow::ensure!(reg(&["delete", RUN_KEY, "/v", "Docket", "/f"])?, "could not remove Docket from the startup list");
+            anyhow::ensure!(reg(&["delete", RUN_KEY, "/v", "Shinsa", "/f"])?, "could not remove Shinsa from the startup list");
         }
         return Ok(());
     }
@@ -329,7 +337,7 @@ pub fn set_open_at_login(on: bool, exe: &std::path::Path) -> Result<()> {
         anyhow::bail!("opening at login is only available in the Mac app for now");
     }
     if !exe.to_string_lossy().contains(".app/Contents/MacOS/") && !cfg!(test) {
-        anyhow::bail!("only Docket.app can open at login (not the program started from a terminal)");
+        anyhow::bail!("only Shinsa.app can open at login (not the program started from a terminal)");
     }
     let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let plist = format!(
@@ -358,31 +366,31 @@ pub fn account(site: &str, login_id: &str) -> String {
     if site == crate::papercept::SITES[0].0 { login_id.to_string() } else { format!("{login_id} @ {site}") }
 }
 
-/// Debug builds can use another folder with DOCKET_CONFIG_DIR. Tests never
+/// Debug builds can use another folder with SHINSA_CONFIG_DIR. Tests never
 /// use the real one.
 pub fn config_dir() -> PathBuf {
     if cfg!(debug_assertions) || cfg!(test) {
-        if let Some(d) = std::env::var_os("DOCKET_CONFIG_DIR") {
+        if let Some(d) = std::env::var_os("SHINSA_CONFIG_DIR") {
             return PathBuf::from(d);
         }
     }
     if cfg!(test) {
-        return std::env::temp_dir().join(format!("docket-test-{}", std::process::id()));
+        return std::env::temp_dir().join(format!("shinsa-test-{}", std::process::id()));
     }
-    dir_named("Docket", "docket")
+    dir_named("Shinsa", "shinsa")
 }
 
 /// Downloaded files (manuscripts, review attachments); emptied at each start.
 pub fn files_dir() -> PathBuf {
-    if cfg!(test) || std::env::var_os("DOCKET_CONFIG_DIR").is_some() {
+    if cfg!(test) || std::env::var_os("SHINSA_CONFIG_DIR").is_some() {
         return config_dir().join("files");
     }
     if cfg!(windows) {
-        windows_dir("LOCALAPPDATA", "AppData/Local").join("Docket").join("files")
+        windows_dir("LOCALAPPDATA", "AppData/Local").join("Shinsa").join("files")
     } else if cfg!(target_os = "macos") {
-        home().join("Library/Caches/Docket/files")
+        home().join("Library/Caches/Shinsa/files")
     } else {
-        home().join(".cache/docket/files")
+        home().join(".cache/shinsa/files")
     }
 }
 
@@ -396,11 +404,40 @@ fn dir_named(mac: &str, other: &str) -> PathBuf {
     }
 }
 
-/// Move the settings and schedules saved under the old name, once.
+/// Move what was kept under an earlier name, once: the settings folder, and
+/// Docket's login item (Mac) or startup entry (Windows), made again for this
+/// program. Docket's emptied-at-each-start downloads folder is removed.
 pub fn migrate_old_settings() {
-    let (old, new) = (dir_named(OLD_SERVICE, "paperplaza-assistant"), config_dir());
-    if old.is_dir() && !new.exists() {
-        let _ = std::fs::rename(&old, &new);
+    let new = config_dir();
+    for (mac, other) in OLD_SERVICES.iter().zip(OLD_DIRS) {
+        let old = dir_named(mac, other);
+        if old.is_dir() && !new.exists() {
+            let _ = std::fs::rename(&old, &new);
+        }
+    }
+    let old_files = if cfg!(windows) {
+        windows_dir("LOCALAPPDATA", "AppData/Local").join("Docket").join("files")
+    } else if cfg!(target_os = "macos") {
+        home().join("Library/Caches/Docket/files")
+    } else {
+        home().join(".cache/docket/files")
+    };
+    if old_files.is_dir() {
+        let _ = std::fs::remove_dir_all(&old_files);
+        if let Some(parent) = old_files.parent() {
+            let _ = std::fs::remove_dir(parent);
+        }
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    #[cfg(windows)]
+    if reg(&["query", RUN_KEY, "/v", "Docket"]).unwrap_or(false) {
+        let _ = reg(&["delete", RUN_KEY, "/v", "Docket", "/f"]);
+        let _ = set_open_at_login(true, &exe);
+    }
+    let old_item = home().join("Library/LaunchAgents").join(format!("{OLD_LOGIN_ITEM}.plist"));
+    if cfg!(target_os = "macos") && old_item.exists() {
+        let _ = std::fs::remove_file(&old_item);
+        let _ = set_open_at_login(true, &exe);
     }
 }
 
@@ -423,7 +460,7 @@ pub fn save_config(c: &Config) -> Result<()> {
 /// templates, the private memos on reviews and the reviewer marks.
 /// Passwords stay in the Keychain.
 const SETTINGS_FILES: [&str; 8] = ["config.json", "templates.json", "schedules.json", "notes.json", "decision_templates.json", "memos.json", "history.json", "reviewer-marks.json"];
-const SETTINGS_FORMAT: &str = "Docket settings";
+const SETTINGS_FORMAT: &str = "Shinsa settings";
 
 /// All settings in one JSON document.
 pub fn export_settings() -> Result<serde_json::Value> {
@@ -439,8 +476,8 @@ pub fn export_settings() -> Result<serde_json::Value> {
 /// Replace the settings with an exported document. The current files are
 /// first copied to a "backup …" folder in the settings folder, which is returned.
 pub fn import_settings(doc: &serde_json::Value) -> Result<PathBuf> {
-    if doc.get("format").and_then(|f| f.as_str()) != Some(SETTINGS_FORMAT) {
-        anyhow::bail!("this file is not a Docket settings export");
+    if !doc.get("format").and_then(|f| f.as_str()).is_some_and(|f| f == SETTINGS_FORMAT || f == "Docket settings") {
+        anyhow::bail!("this file is not a Shinsa settings export");
     }
     let files = doc.get("files").and_then(|f| f.as_object()).context("the export has no settings in it")?;
     if let Some(other) = files.keys().find(|k| !SETTINGS_FILES.contains(&k.as_str())) {
@@ -467,7 +504,7 @@ pub fn import_settings(doc: &serde_json::Value) -> Result<PathBuf> {
 #[cfg(any(target_os = "macos", test))]
 /// Where the passwords are kept: one secret per (service, account).
 trait Store {
-    /// `Err` when the system refused (the user denied Docket access).
+    /// `Err` when the system refused (the user denied Shinsa access).
     fn get(&self, service: &str, account: &str) -> std::result::Result<Option<Vec<u8>>, String>;
     fn set(&self, service: &str, account: &str, secret: &[u8]) -> Result<()>;
     fn delete(&self, service: &str, account: &str) -> bool;
@@ -494,10 +531,20 @@ impl Vault {
         if matches!(self, Vault::Loaded { .. }) || (matches!(self, Vault::Refused) && !again) {
             return Ok(());
         }
-        match store.get(SERVICE, ALL) {
+        // Docket's entry (before the name Shinsa): moved to Shinsa's, once.
+        let found = store.get(SERVICE, ALL).map(|f| {
+            f.or_else(|| {
+                let b = store.get(OLD_SERVICES[0], ALL).ok().flatten()?;
+                if store.set(SERVICE, ALL, &b).is_ok() {
+                    store.delete(OLD_SERVICES[0], ALL);
+                }
+                Some(b)
+            })
+        });
+        match found {
             Ok(found) => {
                 let all = match found {
-                    Some(b) => serde_json::from_slice(&b).context("the Keychain entry “Docket / all sites” cannot be read")?,
+                    Some(b) => serde_json::from_slice(&b).context("the Keychain entry “Shinsa / all sites” cannot be read")?,
                     None => Default::default(),
                 };
                 *self = Vault::Loaded { all, looked_up: Default::default() };
@@ -505,7 +552,7 @@ impl Vault {
             }
             Err(e) => {
                 *self = Vault::Refused;
-                anyhow::bail!("Docket may not read its passwords in the Keychain ({e})")
+                anyhow::bail!("Shinsa may not read its passwords in the Keychain ({e})")
             }
         }
     }
@@ -520,12 +567,13 @@ impl Vault {
         if !looked_up.insert(key.to_string()) {
             return None;
         }
-        let old = [SERVICE, OLD_SERVICE].into_iter().find_map(|svc| store.get(svc, key).ok().flatten().and_then(|b| String::from_utf8(b).ok()).map(|p| (svc, p)));
+        let old = std::iter::once(SERVICE).chain(OLD_SERVICES).find_map(|svc| store.get(svc, key).ok().flatten().and_then(|b| String::from_utf8(b).ok()).map(|p| (svc, p)));
         let (_, p) = old?;
         all.insert(key.to_string(), p.clone());
         if store.set(SERVICE, ALL, &serde_json::to_vec(all).ok()?).is_ok() {
-            store.delete(SERVICE, key);
-            store.delete(OLD_SERVICE, key);
+            for svc in std::iter::once(SERVICE).chain(OLD_SERVICES) {
+                store.delete(svc, key);
+            }
         }
         Some(p)
     }
@@ -535,8 +583,9 @@ impl Vault {
         let Vault::Loaded { all, .. } = self else { unreachable!() };
         all.insert(key.to_string(), password.to_string());
         store.set(SERVICE, ALL, &serde_json::to_vec(all)?)?;
-        store.delete(SERVICE, key);
-        store.delete(OLD_SERVICE, key);
+        for svc in std::iter::once(SERVICE).chain(OLD_SERVICES) {
+            store.delete(svc, key);
+        }
         Ok(())
     }
 
@@ -546,8 +595,9 @@ impl Vault {
         if all.remove(key).is_some() {
             store.set(SERVICE, ALL, &serde_json::to_vec(all)?)?;
         }
-        store.delete(SERVICE, key);
-        store.delete(OLD_SERVICE, key);
+        for svc in std::iter::once(SERVICE).chain(OLD_SERVICES) {
+            store.delete(svc, key);
+        }
         Ok(())
     }
 }
@@ -582,13 +632,13 @@ fn vault() -> std::sync::MutexGuard<'static, Vault> {
     VAULT.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Tests, and a debug build run on a test settings folder (DOCKET_CONFIG_DIR),
+/// Tests, and a debug build run on a test settings folder (SHINSA_CONFIG_DIR),
 /// never use the real password store: no password saved, none read.
 fn no_vault() -> bool {
-    cfg!(test) || (cfg!(debug_assertions) && std::env::var_os("DOCKET_CONFIG_DIR").is_some())
+    cfg!(test) || (cfg!(debug_assertions) && std::env::var_os("SHINSA_CONFIG_DIR").is_some())
 }
 
-/// The saved password (macOS Keychain, entry “Docket / all sites”).
+/// The saved password (macOS Keychain, entry “Shinsa / all sites”).
 #[cfg(target_os = "macos")]
 pub fn get_password(login_id: &str) -> Option<String> {
     if no_vault() {
@@ -613,14 +663,23 @@ pub fn delete_password(login_id: &str) -> Result<()> {
     vault().delete(&Keychain, login_id)
 }
 
-/// On Windows: Windows Credential Manager ("Docket" entries); on Linux: the
+/// On Windows: Windows Credential Manager ("Shinsa" entries); on Linux: the
 /// system keyring (Secret Service: GNOME Keyring, KWallet).
 #[cfg(any(windows, target_os = "linux"))]
 pub fn get_password(login_id: &str) -> Option<String> {
     if no_vault() {
         return None;
     }
-    keyring::Entry::new(SERVICE, login_id).ok()?.get_password().ok()
+    if let Some(p) = keyring::Entry::new(SERVICE, login_id).ok()?.get_password().ok() {
+        return Some(p);
+    }
+    // Saved by Docket (before the name Shinsa): moved to Shinsa's entry.
+    let old = keyring::Entry::new(OLD_SERVICES[0], login_id).ok()?;
+    let p = old.get_password().ok()?;
+    if keyring::Entry::new(SERVICE, login_id).and_then(|e| e.set_password(&p)).is_ok() {
+        let _ = old.delete_credential();
+    }
+    Some(p)
 }
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -636,6 +695,9 @@ pub fn set_password(login_id: &str, password: &str) -> Result<()> {
 pub fn delete_password(login_id: &str) -> Result<()> {
     if no_vault() {
         return Ok(());
+    }
+    if let Ok(old) = keyring::Entry::new(OLD_SERVICES[0], login_id) {
+        let _ = old.delete_credential();
     }
     match keyring::Entry::new(SERVICE, login_id)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
@@ -661,7 +723,7 @@ pub fn delete_password(_login_id: &str) -> Result<()> {
 #[cfg(test)]
 static FOLDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Tests that change the settings folder (DOCKET_CONFIG_DIR) or depend on what
+/// Tests that change the settings folder (SHINSA_CONFIG_DIR) or depend on what
 /// is in it take this, so they do not run at the same time.
 #[cfg(test)]
 pub(crate) fn folder_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -704,7 +766,7 @@ mod tests {
         let m = Memory::default();
         // Saved the old ways: one entry per login, one under the old name.
         m.set(SERVICE, "jane@example.org", b"pw1").unwrap();
-        m.set(OLD_SERVICE, "jane@example.org @ ifac-sms.org", b"pw2").unwrap();
+        m.set(OLD_SERVICES[1], "jane@example.org @ ifac-sms.org", b"pw2").unwrap();
         let mut v = Vault::Unread;
         assert_eq!(v.get(&m, "jane@example.org").as_deref(), Some("pw1"));
         assert_eq!(v.get(&m, "jane@example.org @ ifac-sms.org").as_deref(), Some("pw2"));
@@ -714,7 +776,7 @@ mod tests {
         for _ in 0..5 {
             assert!(v.get(&m, "jane@example.org").is_some() && v.get(&m, "nobody").is_none());
         }
-        assert!(m.reads.get() <= before + 2, "read once per run (and old entries looked up once)");
+        assert!(m.reads.get() <= before + 1 + OLD_SERVICES.len(), "read once per run (and old entries looked up once)");
         // The next run: everything from one read.
         let mut next = Vault::Unread;
         let r = m.reads.get();
@@ -724,6 +786,19 @@ mod tests {
         next.delete(&m, "jane@example.org").unwrap();
         assert!(Vault::Unread.get(&m, "jane@example.org").is_none());
         assert_eq!(Vault::Unread.get(&m, "jane@example.org @ ifac-sms.org").as_deref(), Some("pw2"));
+    }
+
+    #[test]
+    fn docket_entry_moves_to_shinsa() {
+        let m = Memory::default();
+        m.set(OLD_SERVICES[0], ALL, br#"{"a":"x"}"#).unwrap();
+        m.set(OLD_SERVICES[0], "b", b"y").unwrap();
+        let mut v = Vault::Unread;
+        assert_eq!(v.get(&m, "a").as_deref(), Some("x"));
+        assert_eq!(v.get(&m, "b").as_deref(), Some("y"), "an older single entry under Docket too");
+        let items = m.items.borrow();
+        assert_eq!(items.len(), 1, "{:?}", items.keys().collect::<Vec<_>>());
+        assert!(items.contains_key(&(SERVICE.to_string(), ALL.to_string())));
     }
 
     #[test]
@@ -744,12 +819,12 @@ mod tests {
     #[test]
     fn login_item() {
         let _guard = folder_lock();
-        let exe = std::path::Path::new("/Applications/Docket & Co.app/Contents/MacOS/docket");
+        let exe = std::path::Path::new("/Applications/Shinsa & Co.app/Contents/MacOS/shinsa");
         set_open_at_login(true, exe).unwrap();
         assert!(open_at_login());
         let text = std::fs::read_to_string(login_item_path()).unwrap();
         assert!(login_item_path().starts_with(config_dir()), "tests never touch ~/Library/LaunchAgents");
-        assert!(text.contains("<string>/Applications/Docket &amp; Co.app/Contents/MacOS/docket</string><string>app</string><string>--background</string>"));
+        assert!(text.contains("<string>/Applications/Shinsa &amp; Co.app/Contents/MacOS/shinsa</string><string>app</string><string>--background</string>"));
         set_open_at_login(false, exe).unwrap();
         assert!(!open_at_login());
     }
@@ -780,9 +855,9 @@ mod tests {
     #[test]
     fn settings_move_to_another_computer() {
         let _guard = folder_lock();
-        let dir = std::env::temp_dir().join(format!("docket-settings-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("shinsa-settings-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        unsafe { std::env::set_var("DOCKET_CONFIG_DIR", &dir) };
+        unsafe { std::env::set_var("SHINSA_CONFIG_DIR", &dir) };
         let cfg = Config { journal: Some("tac".into()), logins: [("css.paperplaza.net".to_string(), "12345".to_string())].into(), ..Default::default() };
         save_config(&cfg).unwrap();
         std::fs::write(dir.join("templates.json"), r#"{"signature":"C. B.","list":[]}"#).unwrap();

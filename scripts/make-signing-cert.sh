@@ -1,5 +1,5 @@
 #!/bin/sh
-# Create, once, the certificate that signs Docket.app ("Docket Code Signing",
+# Create, once, the certificate that signs Shinsa.app ("Docket Code Signing",
 # self-signed, valid 20 years) in your login keychain.
 #
 # Why: macOS remembers "Always Allow" for the Keychain by the app's signature.
@@ -36,8 +36,8 @@ EOF
   -keyout "$DIR/key.pem" -out "$DIR/cert.pem" 2>/dev/null
 PASS=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)
 "$OPENSSL" pkcs12 -export -inkey "$DIR/key.pem" -in "$DIR/cert.pem" -name "$NAME" \
-  -passout "pass:$PASS" -out "$DIR/docket.p12"
+  -passout "pass:$PASS" -out "$DIR/shinsa.p12"
 # Only codesign may use the key without asking.
-security import "$DIR/docket.p12" -k "$KEYCHAIN" -P "$PASS" -T /usr/bin/codesign >/dev/null
+security import "$DIR/shinsa.p12" -k "$KEYCHAIN" -P "$PASS" -T /usr/bin/codesign >/dev/null
 echo "Created “${NAME}” in $KEYCHAIN."
-echo "Docket's build script now signs with it (scripts/build-app.sh)."
+echo "Shinsa's build script now signs with it (scripts/build-app.sh)."

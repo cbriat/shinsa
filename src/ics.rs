@@ -30,7 +30,7 @@ pub struct Deadlines {
     pub places: BTreeMap<String, Vec<Deadline>>,
 }
 
-pub const FILE_NAME: &str = "Docket deadlines.ics";
+pub const FILE_NAME: &str = "Shinsa deadlines.ics";
 
 fn path() -> std::path::PathBuf {
     creds::config_dir().join("deadlines.json")
@@ -39,7 +39,7 @@ fn path() -> std::path::PathBuf {
 /// Where the calendar file is written.
 pub fn file_path() -> std::path::PathBuf {
     // Tests and debug runs with their own settings folder keep it there.
-    let own = cfg!(test) || (cfg!(debug_assertions) && std::env::var_os("DOCKET_CONFIG_DIR").is_some());
+    let own = cfg!(test) || (cfg!(debug_assertions) && std::env::var_os("SHINSA_CONFIG_DIR").is_some());
     let dir = if own { creds::files_dir() } else { creds::home().join("Downloads") };
     dir.join(FILE_NAME)
 }
@@ -58,7 +58,7 @@ pub fn editor(site: &str, journal: &str, papers: &[Paper], reviews: &[Review]) -
         for r in reviews.iter().filter(|r| r.paper_id == p.id && r.is_open() && r.of_version(v)) {
             let Some(due) = r.due else { continue };
             out.push(Deadline {
-                uid: format!("review-{}-{}@docket", uid_part(site), uid_part(&r.review_id)),
+                uid: format!("review-{}-{}@shinsa", uid_part(site), uid_part(&r.review_id)),
                 date: due,
                 summary: format!("{journal} {}: review due ({})", p.number, r.reviewer),
                 description: format!("{}\nReview {} · {}", p.title, r.review_id, r.status_raw),
@@ -66,7 +66,7 @@ pub fn editor(site: &str, journal: &str, papers: &[Paper], reviews: &[Review]) -
         }
         if let Some(due) = SITE_DATE.find(&p.next_due).and_then(|m| parse_date(m.as_str())) {
             out.push(Deadline {
-                uid: format!("decision-{}-{}-{v}@docket", uid_part(site), uid_part(&p.id)),
+                uid: format!("decision-{}-{}-{v}@shinsa", uid_part(site), uid_part(&p.id)),
                 date: due,
                 summary: format!("{journal} {}: decision due", p.number),
                 description: p.title.clone(),
@@ -82,7 +82,7 @@ pub fn reviewer(site: &str, list: &[Assignment], journal: &str) -> Vec<Deadline>
         .filter(|a| crate::model::state_is_open(&a.state))
         .filter_map(|a| {
             Some(Deadline {
-                uid: format!("myreview-{}-{}@docket", uid_part(site), uid_part(&a.review_id)),
+                uid: format!("myreview-{}-{}@shinsa", uid_part(site), uid_part(&a.review_id)),
                 date: a.due?,
                 summary: format!("{journal} {}: your review due", a.number),
                 description: format!("{}\nRequested by {}", a.title, a.requested_by),
@@ -140,7 +140,7 @@ fn fold(line: &str) -> String {
 }
 
 pub fn render(list: &[&Deadline], stamp: &str) -> String {
-    let mut s = String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Docket//Deadlines//EN\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:Docket deadlines\r\n");
+    let mut s = String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Shinsa//Deadlines//EN\r\nCALSCALE:GREGORIAN\r\nX-WR-CALNAME:Shinsa deadlines\r\n");
     for d in list {
         s += "BEGIN:VEVENT\r\n";
         s += &fold(&format!("UID:{}", d.uid));
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn calendar_text() {
         let d = Deadline {
-            uid: "review-s-1@docket".into(),
+            uid: "review-s-1@shinsa".into(),
             date: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
             summary: "J 26-1.1: review due (Doe, Jane)".into(),
             description: format!("A title; with commas, and a very long line {}\nsecond line", "é".repeat(40)),

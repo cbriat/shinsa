@@ -19,7 +19,7 @@ pub struct Event {
 }
 
 /// "granted", "denied", "ask" (not asked yet), "asking" (macOS is asking),
-/// or "unavailable" (not running as Docket.app, or in tests).
+/// or "unavailable" (not running as Shinsa.app, or in tests).
 pub fn status() -> &'static str {
     imp::status()
 }
@@ -70,7 +70,7 @@ mod imp {
     static ASKING: AtomicBool = AtomicBool::new(false);
 
     /// macOS stops an app that asks without saying why in its Info.plist:
-    /// only Docket.app has that text.
+    /// only Shinsa.app has that text.
     fn can_ask() -> bool {
         if cfg!(test) {
             return false;

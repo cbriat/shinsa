@@ -1,44 +1,46 @@
 #!/bin/sh
-# Build Docket.app (release) in target/Docket.app ($CARGO_TARGET_DIR/Docket.app if set).
-# Install it with:  ditto target/Docket.app /Applications/Docket.app
+# Build Shinsa.app (release) in target/Shinsa.app ($CARGO_TARGET_DIR/Shinsa.app if set).
+# Install it with:  ditto target/Shinsa.app /Applications/Shinsa.app
 # Signed with the certificate "Docket Code Signing" when it is in your keychain
 # (see scripts/make-signing-cert.sh), so the Keychain's "Always Allow" survives
-# updates; otherwise ad hoc. DOCKET_SIGN_KEYCHAIN: look for it in another keychain.
-# The icon (assets/icon/Docket.icns) is made from assets/icon/docket.svg; see the README.
+# updates; otherwise ad hoc. SHINSA_SIGN_KEYCHAIN: look for it in another keychain.
+# The icon (assets/icon/Shinsa.icns) is made by scripts/make-icons.sh from assets/icon/choices/enso.svg.
+# The bundle identifier stays Docket's (local.docket.Docket): with the same certificate,
+# macOS sees the same app, so its Keychain permission carries over to Shinsa.
 set -e
 cd "$(dirname "$0")/.."
 cargo build --release
 T="${CARGO_TARGET_DIR:-target}"
-APP="$T/Docket.app"
+APP="$T/Shinsa.app"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$T/release/docket" "$APP/Contents/MacOS/docket"
-cp assets/icon/Docket.icns "$APP/Contents/Resources/Docket.icns"
+cp "$T/release/shinsa" "$APP/Contents/MacOS/shinsa"
+cp assets/icon/Shinsa.icns "$APP/Contents/Resources/Shinsa.icns"
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Docket</string>
-  <key>CFBundleDisplayName</key><string>Docket</string>
+  <key>CFBundleName</key><string>Shinsa</string>
+  <key>CFBundleDisplayName</key><string>Shinsa</string>
   <key>CFBundleIdentifier</key><string>local.docket.Docket</string>
-  <key>CFBundleExecutable</key><string>docket</string>
-  <key>CFBundleIconFile</key><string>Docket</string>
+  <key>CFBundleExecutable</key><string>shinsa</string>
+  <key>CFBundleIconFile</key><string>Shinsa</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSCalendarsFullAccessUsageDescription</key><string>Docket shows your calendar events next to review and decision deadlines. It only reads them, on this Mac.</string>
-  <key>NSCalendarsUsageDescription</key><string>Docket shows your calendar events next to review and decision deadlines. It only reads them, on this Mac.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Shinsa shows your calendar events next to review and decision deadlines. It only reads them, on this Mac.</string>
+  <key>NSCalendarsUsageDescription</key><string>Shinsa shows your calendar events next to review and decision deadlines. It only reads them, on this Mac.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict>
 </plist>
 EOF
 ID="Docket Code Signing"
-KC="${DOCKET_SIGN_KEYCHAIN:-}"
+KC="${SHINSA_SIGN_KEYCHAIN:-}"
 if security find-certificate -c "$ID" ${KC:+"$KC"} >/dev/null 2>&1; then
   codesign --force --sign "$ID" ${KC:+--keychain "$KC"} "$APP"
 else

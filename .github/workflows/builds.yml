@@ -1,4 +1,4 @@
-# Builds Docket for Windows and Linux (the browser version) on those systems:
+# Builds Shinsa for Windows and Linux (the browser version) on those systems:
 # - on every push: runs the tests and builds, the archives are kept with the run;
 # - when a release is published on GitHub: also attaches them to it.
 name: Windows and Linux
@@ -37,7 +37,7 @@ jobs:
 
       - name: Build
         env:
-          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=docket
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=shinsa
         run: |
           set -o pipefail
           cargo build --release --locked 2>&1 | tee build.log || {
@@ -50,15 +50,15 @@ jobs:
         shell: pwsh
         run: |
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
-          New-Item -ItemType Directory -Force dist/Docket | Out-Null
-          Copy-Item target/release/docket.exe, packaging/windows/README.txt, LICENSE dist/Docket/
-          $zip = "dist/Docket-$v-Windows-x64.zip"
-          Compress-Archive -Path dist/Docket -DestinationPath $zip
+          New-Item -ItemType Directory -Force dist/Shinsa | Out-Null
+          Copy-Item target/release/shinsa.exe, packaging/windows/README.txt, LICENSE dist/Shinsa/
+          $zip = "dist/Shinsa-$v-Windows-x64.zip"
+          Compress-Archive -Path dist/Shinsa -DestinationPath $zip
           "ZIP=$zip" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       - uses: actions/upload-artifact@v5
         with:
-          name: Docket-Windows-x64
+          name: Shinsa-Windows-x64
           path: dist/*.zip
 
       - name: Attach to the release
@@ -87,7 +87,7 @@ jobs:
 
       - name: Build
         env:
-          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=docket
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=shinsa
         run: |
           set -o pipefail
           cargo build --release --locked 2>&1 | tee build.log || {
@@ -99,15 +99,15 @@ jobs:
       - name: Package
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          mkdir -p dist/docket
-          cp target/release/docket packaging/linux/README.txt LICENSE dist/docket/
-          strip dist/docket/docket
-          tar -C dist -czf "dist/Docket-$v-Linux-x64.tar.gz" docket
-          echo "ARCHIVE=dist/Docket-$v-Linux-x64.tar.gz" >> "$GITHUB_ENV"
+          mkdir -p dist/shinsa
+          cp target/release/shinsa packaging/linux/README.txt LICENSE dist/shinsa/
+          strip dist/shinsa/shinsa
+          tar -C dist -czf "dist/Shinsa-$v-Linux-x64.tar.gz" shinsa
+          echo "ARCHIVE=dist/Shinsa-$v-Linux-x64.tar.gz" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v5
         with:
-          name: Docket-Linux-x64
+          name: Shinsa-Linux-x64
           path: dist/*.tar.gz
 
       - name: Attach to the release

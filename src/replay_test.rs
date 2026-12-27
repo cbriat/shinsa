@@ -5,7 +5,7 @@
 //! that is in `expected.json` beside the pages, in the format of
 //! `tests/replay-expected.example.json`.
 //!
-//!   DOCKET_CAPTURES=/path/to/saved/pages cargo test -- --include-ignored --test-threads=1
+//!   SHINSA_CAPTURES=/path/to/saved/pages cargo test -- --include-ignored --test-threads=1
 
 use crate::model::RoleKind;
 use crate::papercept::{ContactOptions, Session};
@@ -17,11 +17,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// every page but the login answers with the start page, until logging in again.
 static LOST: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// `$DOCKET_CAPTURES/expected.json`.
+/// `$SHINSA_CAPTURES/expected.json`.
 fn expected() -> &'static Value {
     static EXPECTED: OnceLock<Value> = OnceLock::new();
     EXPECTED.get_or_init(|| {
-        let dir = std::env::var("DOCKET_CAPTURES").expect("DOCKET_CAPTURES is not set");
+        let dir = std::env::var("SHINSA_CAPTURES").expect("SHINSA_CAPTURES is not set");
         let path = format!("{dir}/expected.json");
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e} (see tests/replay-expected.example.json)"));
         serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
@@ -211,8 +211,8 @@ fn the_paper(s: &mut Session) -> crate::model::Paper {
 #[test]
 #[ignore]
 fn replay() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else {
-        eprintln!("DOCKET_CAPTURES not set; skipping");
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else {
+        eprintln!("SHINSA_CAPTURES not set; skipping");
         return;
     };
     let (base, seen) = serve(dir);
@@ -329,12 +329,12 @@ fn replay() {
 
 /// Viewer mode: pages can be read, but no change ever leaves the client.
 /// After the session is lost (the site answers with its start page, which
-/// has neither the login form nor the menu), Docket logs in again and returns
+/// has neither the login form nor the menu), Shinsa logs in again and returns
 /// to the workspace, also when a step on the way had failed.
 #[test]
 #[ignore]
 fn lost_session() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let (base, _) = serve(dir);
     let mut s = editor(&base, false);
     let n = s.load_papers(false).unwrap().len();
@@ -357,7 +357,7 @@ fn lost_session() {
 #[test]
 #[ignore]
 fn viewer_mode() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let (base, seen) = serve(dir);
     let mut s = editor(&base, true);
     let paper = the_paper(&mut s);
@@ -404,8 +404,8 @@ fn viewer_mode() {
 
     // A schedule checked in viewer mode records what it would do.
     let _guard = crate::creds::folder_lock();
-    let cfg = std::env::temp_dir().join(format!("docket-viewer-{}", std::process::id()));
-    unsafe { std::env::set_var("DOCKET_CONFIG_DIR", &cfg) };
+    let cfg = std::env::temp_dir().join(format!("shinsa-viewer-{}", std::process::id()));
+    unsafe { std::env::set_var("SHINSA_CONFIG_DIR", &cfg) };
     let mut store = crate::scheduler::Store::default();
     let q: Vec<(String, String)> = xv("candidates.queue").as_array().unwrap().iter().map(|p| (p[0].as_str().unwrap().into(), p[1].as_str().unwrap().into())).collect();
     let names = q.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ");
@@ -431,7 +431,7 @@ fn viewer_mode() {
 #[test]
 #[ignore]
 fn pins_and_details() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let (base, seen) = serve(dir);
     let mut s = editor(&base, false);
     let paper = the_paper(&mut s);
@@ -481,7 +481,7 @@ fn pins_and_details() {
 #[test]
 #[ignore]
 fn request_form() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let bytes = std::fs::read(format!("{dir}/Request a Review - List complete.html")).unwrap();
     let html = encoding_rs::WINDOWS_1252.decode(&bytes).0.into_owned();
     let page = crate::page::Page::parse("https://css.paperplaza.net/journals/tac/scripts/reviews.pl", html);
@@ -508,7 +508,7 @@ fn request_form() {
 #[ignore]
 fn send_form() {
     use crate::model::InviteOptions;
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let bytes = std::fs::read(format!("{dir}/Request a Review - Reviewer selected and soon to be invited.html")).unwrap();
     let html = encoding_rs::WINDOWS_1252.decode(&bytes).0.into_owned();
     let page = crate::page::Page::parse("https://css.paperplaza.net/journals/tac/scripts/requestreview.pl", html);
@@ -548,15 +548,15 @@ fn send_form() {
 }
 
 /// Replay server for manual interface checks:
-///   DOCKET_CAPTURES=... cargo test replay_server -- --ignored --nocapture
-/// then run a debug build with DOCKET_PORTAL=<printed URL>.
+///   SHINSA_CAPTURES=... cargo test replay_server -- --ignored --nocapture
+/// then run a debug build with SHINSA_PORTAL=<printed URL>.
 #[test]
 #[ignore]
 fn replay_server() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let (base, _seen) = serve(dir);
-    println!("DOCKET_PORTAL={base}/conferences/scripts/");
-    let secs = std::env::var("DOCKET_REPLAY_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
+    println!("SHINSA_PORTAL={base}/conferences/scripts/");
+    let secs = std::env::var("SHINSA_REPLAY_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
     std::thread::sleep(std::time::Duration::from_secs(secs));
 }
 
@@ -564,7 +564,7 @@ fn replay_server() {
 #[test]
 #[ignore]
 fn other_sites() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let load = |f: &str, url: &str| {
         let bytes = std::fs::read(format!("{dir}/{f}")).unwrap();
         crate::page::Page::parse(url, encoding_rs::WINDOWS_1252.decode(&bytes).0.into_owned())
@@ -597,7 +597,7 @@ fn other_sites() {
 #[test]
 #[ignore]
 fn read_reviews() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let (base, _seen) = serve(dir);
     let mut s = editor(&base, true);
     let paper = the_paper(&mut s);
@@ -628,7 +628,7 @@ fn read_reviews() {
 #[test]
 #[ignore]
 fn files() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let att = std::fs::read(format!("{dir}/Review Details - Attachment.html")).unwrap();
     let page = crate::page::Page::parse("https://css.paperplaza.net/journals/tac/scripts/reviews.pl", encoding_rs::WINDOWS_1252.decode(&att).0.into_owned());
     let t = crate::papercept::parse_review_text(&page).unwrap();
@@ -671,7 +671,7 @@ fn files() {
 #[test]
 #[ignore]
 fn previous_submission() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let bytes = std::fs::read(format!("{dir}/Manage Reviews - Versions.html")).unwrap();
     let page = crate::page::Page::parse("https://css.paperplaza.net/journals/tac/scripts/reviews.pl", encoding_rs::WINDOWS_1252.decode(&bytes).0.into_owned());
     let rs = crate::papercept::parse_reviews(&page, &x("versions.paper"), "", &x("versions.reviews_cmd"));
@@ -686,7 +686,7 @@ fn previous_submission() {
 #[test]
 #[ignore]
 fn contact_staff() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let (base, seen) = serve(dir);
     let mut s = editor(&base, false);
     let paper = the_paper(&mut s);
@@ -722,7 +722,7 @@ fn contact_staff() {
 #[test]
 #[ignore]
 fn past_reviewers() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/Request a Review.html")).unwrap()).0.into_owned();
     let page = crate::page::Page::parse("https://css.paperplaza.net/journals/tac/scripts/requestreview.pl", html);
     let past = crate::papercept::past_reviewers_in(&page.doc());
@@ -739,7 +739,7 @@ fn past_reviewers() {
 #[test]
 #[ignore]
 fn paper_log() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/Log report.html")).unwrap()).0.into_owned();
     let page = crate::page::Page::parse("https://css.paperplaza.net/journals/tac/scripts/log.pl", html);
     assert_eq!(page.hidden("Submission_ID"), Some(x("log.paper")));
@@ -761,7 +761,7 @@ fn paper_log() {
 #[ignore]
 fn site_notes() {
     use crate::notes::{Kind, Notes, Repeat, Rule, ThanksSettings};
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let _guard = crate::creds::folder_lock();
     let read = |file: &str, script: &str| {
         let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/{file}")).unwrap()).0.into_owned();
@@ -911,8 +911,8 @@ fn site_notes() {
 #[test]
 #[ignore]
 fn workspace_settings_are_reset() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
-    let tmp = std::env::temp_dir().join(format!("docket-sticky-{}", std::process::id()));
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
+    let tmp = std::env::temp_dir().join(format!("shinsa-sticky-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
     for e in std::fs::read_dir(&dir).unwrap().flatten() {
@@ -956,7 +956,7 @@ fn workspace_settings_are_reset() {
 #[test]
 #[ignore]
 fn marks_after_the_pin() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/Manage Reviews.html")).unwrap()).0.into_owned();
     let url = "https://css.paperplaza.net/journals/tac/scripts/workspace.pl";
     let (id, cmd) = (x("paper.id"), x("paper.reviews_cmd"));
@@ -980,7 +980,7 @@ fn marks_after_the_pin() {
 fn decision_save() {
     use crate::model::DecisionDraft;
     use crate::papercept::DecisionSave;
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let (base, seen) = serve(dir);
     let mut s = editor(&base, false);
     let paper = the_paper(&mut s);
@@ -1030,7 +1030,7 @@ fn decision_save() {
 #[test]
 #[ignore]
 fn decision_pages() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let read = |v: u32| {
         let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/Publication Decision_v{v}.html")).unwrap()).0.into_owned();
         crate::page::Page::parse("https://css.paperplaza.net/journals/tac/scripts/decision.pl", html)
@@ -1068,7 +1068,7 @@ fn decision_pages() {
 
 #[test]
 fn archive_pages() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let read = |f: &str| {
         let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/{f}")).unwrap()).0.into_owned();
         crate::page::Page::parse("https://css.paperplaza.net/journals/tac/scripts/archive.pl", html)
@@ -1100,7 +1100,7 @@ fn archive_pages() {
 #[test]
 #[ignore]
 fn archive_replay() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let (base, seen) = serve(dir);
     // In viewer mode: opening the archive and its items is only reading.
     let mut s = editor(&base, true);
@@ -1127,7 +1127,7 @@ fn archive_replay() {
 #[test]
 #[ignore]
 fn earlier_submission() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     // "Previous submission ID" on a details page: empty on the saved ones.
     let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/{}", x("goto.file"))).unwrap()).0.into_owned();
     let page = crate::page::Page::parse("https://css.paperplaza.net/journals/tac/scripts/update.pl", html.clone());
@@ -1152,7 +1152,7 @@ fn earlier_submission() {
 
 #[test]
 fn files_page() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let read = |f: &str, script: &str| {
         let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/{f}")).unwrap()).0.into_owned();
         crate::page::Page::parse(&format!("https://css.paperplaza.net/journals/tac/scripts/{script}"), html)
@@ -1177,7 +1177,7 @@ fn files_page() {
 #[test]
 #[ignore]
 fn files_replay() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let (base, seen) = serve(dir);
     // In viewer mode: the Files page and its downloads are only reading.
     let mut s = editor(&base, true);
@@ -1204,7 +1204,7 @@ fn files_replay() {
 
 #[test]
 fn conference_pages() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let read = |f: &str, url: &str| {
         let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/{f}")).unwrap()).0.into_owned();
         crate::page::Page::parse(url, html)
@@ -1226,7 +1226,7 @@ fn conference_pages() {
 
 #[test]
 fn review_pages() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let read = |f: &str, script: &str| {
         let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/{f}")).unwrap()).0.into_owned();
         crate::page::Page::parse(&format!("https://css.paperplaza.net/journals/tac/scripts/{script}"), html)
@@ -1296,7 +1296,7 @@ fn review_pages() {
 #[test]
 #[ignore]
 fn review_replay() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let (base, seen) = serve(dir.clone());
     let rid = x("invitation.review_id");
     let pending = || {
@@ -1370,7 +1370,7 @@ fn review_replay() {
 #[test]
 #[ignore]
 fn tag_pages() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/{}", x("tags.file"))).unwrap()).0.into_owned();
     let page = crate::page::Page::parse("https://css.paperplaza.net/journals/tac/scripts/workspace.pl", html);
     let papers = crate::papercept::parse_workspace(&page);
@@ -1396,7 +1396,7 @@ fn tag_pages() {
 #[test]
 #[ignore]
 fn paper_log_events() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/Log report.html")).unwrap()).0.into_owned();
     let page = crate::page::Page::parse("https://css.paperplaza.net/journals/tac/scripts/log.pl", html);
     let ev = crate::papercept::parse_log_events(&page);
@@ -1416,7 +1416,7 @@ fn paper_log_events() {
 #[test]
 #[ignore]
 fn paper_log_decisions_and_versions() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     for which in ["decided", "revised"] {
         let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/{}", x(&format!("log.{which}.file")))).unwrap()).0.into_owned();
         let page = crate::page::Page::parse("https://css.paperplaza.net/journals/tac/scripts/log.pl", html);
@@ -1448,7 +1448,7 @@ fn paper_log_decisions_and_versions() {
 #[test]
 #[ignore]
 fn conference_reviewing() {
-    let Ok(dir) = std::env::var("DOCKET_CAPTURES") else { return };
+    let Ok(dir) = std::env::var("SHINSA_CAPTURES") else { return };
     use crate::papercept::{parse_conf_invitation, parse_conf_review_form, parse_conference_assignments, parse_submission_files};
     let read = |f: &str, script: &str, base: &str| {
         let html = encoding_rs::WINDOWS_1252.decode(&std::fs::read(format!("{dir}/{}", x(f))).unwrap()).0.into_owned();

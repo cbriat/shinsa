@@ -3,8 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Docket</title>
+<title>Shinsa</title>
+<link rel="icon" id="favicon" type="image/png" href="/icon.png">
 <style>
+.iconPick { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
+.iconOpt { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 92px; padding: 8px 4px; border-radius: 10px; border: 2px solid transparent; cursor: pointer; text-align: center; font-size: 12px; }
+.iconOpt input { position: absolute; opacity: 0; pointer-events: none; }
+.iconOpt:has(input:checked) { border-color: var(--accent); background: var(--sel); }
+.iconOpt:has(input:focus-visible) { outline: 2px solid var(--accent); }
 :root {
   --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #667085; --line: #e3e6eb;
   --accent: #2b59c3; --accent-text: #ffffff; --danger: #b42318; --ok: #157347; --warn: #b54708;
@@ -249,7 +255,7 @@ body.sub #aQueue, body.sub #aCands { max-height: calc(100vh - 430px); min-height
 </head>
 <body>
 <header>
-  <h1>Docket</h1>
+  <h1>Shinsa</h1>
   <span id="viewerBadge" class="viewer hidden" title="Only viewing requests are sent to PaperPlaza; sending, canceling and changing are blocked">Viewer mode</span>
   <div class="ctx" id="ctx"></div>
   <select id="hdrSite" class="hidden" style="width:auto" title="Site: switch without logging out"></select>
@@ -257,7 +263,7 @@ body.sub #aQueue, body.sub #aCands { max-height: calc(100vh - 430px); min-height
   <select id="hdrRole" class="hidden" title="Role"></select>
   <button id="btnReload" class="hidden" title="Read the list again from the site (⌘R)">Refresh</button>
   <button id="btnToday" class="hidden" title="What needs you in every journal (⇧⌘T)">Today</button>
-  <button id="btnSearch" class="hidden" title="Search what Docket keeps on this computer (⇧⌘F)">Search</button>
+  <button id="btnSearch" class="hidden" title="Search what Shinsa keeps on this computer (⇧⌘F)">Search</button>
   <button id="btnCal" title="Calendar (⇧⌘K)">Calendar</button>
   <button id="btnSettings" title="Settings">Settings</button>
   <button id="btnLogout" class="hidden" title="Log out of every site">Disconnect</button>
@@ -267,7 +273,7 @@ body.sub #aQueue, body.sub #aCands { max-height: calc(100vh - 430px); min-height
 <main>
   <section id="vLogin" class="card login hidden" style="max-width:640px">
     <h2>Connect</h2>
-    <div class="muted small">Your login on each site, as on the site itself (PIN, login alias or e-mail, and password). Docket connects to all the ticked sites at once; switch between them with the Site menu.</div>
+    <div class="muted small">Your login on each site, as on the site itself (PIN, login alias or e-mail, and password). Shinsa connects to all the ticked sites at once; switch between them with the Site menu.</div>
     <div id="acctRows"></div>
     <label class="inline"><input id="remember" type="checkbox" checked> <span id="rememberLabel">Save the passwords typed here in the macOS Keychain</span></label>
     <label class="inline"><input id="viewerMode" type="checkbox"> Viewer mode — look only: nothing can be sent, canceled or changed</label>
@@ -332,7 +338,7 @@ body.sub #aQueue, body.sub #aCands { max-height: calc(100vh - 430px); min-height
   <div class="small err hidden" id="busyNoClose" style="margin:6px 0 0">Wait until this is finished before closing the window.</div></div></dialog>
 
 <script>
-const TOKEN = "__DOCKET_TOKEN__";
+const TOKEN = "__SHINSA_TOKEN__";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let S = {}; let papers = []; let reviews = []; const selected = new Set();
@@ -397,8 +403,8 @@ $("busy").addEventListener("cancel", (e) => e.preventDefault());
 $("busy").addEventListener("keydown", (e) => { if (e.key === "Escape") e.preventDefault(); });
 window.addEventListener("beforeunload", (e) => { if (busyCount || (window.unsavedChanges && window.unsavedChanges())) e.preventDefault(); });
 
-// Requests the page makes by itself (no message): Docket answers one at a time,
-// so one that waits means Docket is busy, perhaps with its own background work.
+// Requests the page makes by itself (no message): Shinsa answers one at a time,
+// so one that waits means Shinsa is busy, perhaps with its own background work.
 const QUIET = new Set(["ping", "page_seen", "automation_status", "progress", "timeline_log"]);
 // The list shown is the copy kept on this computer (Settings → Accounts & data):
 // when it was read, and whether reading it again failed.
@@ -407,12 +413,12 @@ let storedAt = "", storedFailed = false;
 const SENDS = new Set(["plan", "execute", "invite", "add_to_list", "site_send", "staff_send", "notes_send", "notes_run", "review_save",
   "invitation_answer", "decision_save", "schedule_save", "schedule_run", "tag_save", "tag_delete", "delegate_change"]);
 async function api(name, data = {}, busyMsg, opts = {}) {
-  if (storedAt && !VIEW && SENDS.has(name)) throw new Error(`The list shown is the copy stored at ${storedAt}. Wait until Docket has read it again from ${siteName()}, then try again.`);
+  if (storedAt && !VIEW && SENDS.has(name)) throw new Error(`The list shown is the copy stored at ${storedAt}. Wait until Shinsa has read it again from ${siteName()}, then try again.`);
   if (busyMsg) setBusy(true, busyMsg);
   let late = false;
-  const slow = busyMsg || opts.quiet || QUIET.has(name) ? null : setTimeout(() => { late = true; setBusy(true, "Docket is finishing a task (it may be its automatic invitations, site notes or checks)…"); }, 600);
+  const slow = busyMsg || opts.quiet || QUIET.has(name) ? null : setTimeout(() => { late = true; setBusy(true, "Shinsa is finishing a task (it may be its automatic invitations, site notes or checks)…"); }, 600);
   try {
-    const r = await fetch("/api/" + name, { method: "POST", headers: { "Content-Type": "application/json", "X-Docket-Token": TOKEN }, body: JSON.stringify(data) });
+    const r = await fetch("/api/" + name, { method: "POST", headers: { "Content-Type": "application/json", "X-Shinsa-Token": TOKEN }, body: JSON.stringify(data) });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || "request failed");
     return j;
@@ -431,7 +437,7 @@ async function busyWhile(msg, run) {
 // In the app (its own windows), the page talks to the window manager; in a
 // browser the same features open as dialogs in this page.
 const NATIVE = !!(window.ipc && window.ipc.postMessage);
-// Docket on Windows or Linux (the browser version): other names for the password
+// Shinsa on Windows or Linux (the browser version): other names for the password
 // store and the file manager, and no Mac-only settings.
 const WIN = /Windows/i.test(navigator.userAgent);
 const LINUX = !WIN && /Linux|X11|CrOS/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent);
@@ -454,7 +460,7 @@ function popOut(view, query, title, [width, height], inline) {
 }
 // Tell the other windows that something changed.
 function tell(event, data = null) { if (NATIVE) native({ cmd: "broadcast", event, data }); }
-window.docketEvent = (event, data) => {
+window.shinsaEvent = (event, data) => {
   if (event === "reviews") { reviews = data; if (!VIEW) { render(); loadAutoStatus(); } if (calRedraw) calRedraw(); }
   if (event === "memos") { memos = data || {}; if (!VIEW) render(); }
   if (event === "marks") { marks = data || marks; if (!VIEW) render(); if (window.onMarks) window.onMarks(); }
@@ -618,11 +624,11 @@ async function switchSiteNow(host) {
   } catch (e) { say(e.message); renderHeader(); }
 }
 
-// Several tabs: a new Docket tab (the icon near the clock on Windows opens one
+// Several tabs: a new Shinsa tab (the icon near the clock on Windows opens one
 // each time) shows the list the open tab already read, without asking
 // PaperPlaza again, and the older tab steps aside.
 const TAB_ID = Math.random().toString(36).slice(2);
-const tabs = !VIEW && !NATIVE && "BroadcastChannel" in window ? new BroadcastChannel("docket-main") : null;
+const tabs = !VIEW && !NATIVE && "BroadcastChannel" in window ? new BroadcastChannel("shinsa-main") : null;
 const otherTab = new Promise((resolve) => {
   if (!tabs) return resolve(false);
   const t = setTimeout(() => resolve(false), 500);
@@ -635,17 +641,17 @@ const otherTab = new Promise((resolve) => {
 });
 function stepAside() {
   if ($("movedAway")) return;
-  // Not "Docket …": on Windows the icon brings forward the window titled Docket.
-  document.title = "Moved — Docket";
+  // Not "Shinsa …": on Windows the icon brings forward the window titled Shinsa.
+  document.title = "Moved — Shinsa";
   document.body.insertAdjacentHTML("beforeend", `<div id="movedAway"><div class="card">
-    <h2>Docket is open in another tab</h2>
+    <h2>Shinsa is open in another tab</h2>
     <p class="muted">You can close this tab.</p>
     <button class="primary" id="btnUseHere">Use this tab instead</button></div></div>`);
   $("btnUseHere").onclick = () => location.reload();
 }
 
 async function boot() {
-  // Tell Docket a page is open (Windows: the icon then brings this window forward).
+  // Tell Shinsa a page is open (Windows: the icon then brings this window forward).
   const ping = () => api("ping").catch(() => {});
   ping();
   setInterval(ping, 60000);
@@ -731,6 +737,8 @@ $("includeAll").onchange = () => load();
 // site, or every site ("All journals and conferences" before meant every site).
 function scopeNow() {
   try {
+    // The browser keeps choices and review drafts under the earlier name
+    // (docket.*): kept, so nothing saved before Shinsa is lost.
     const v = localStorage.getItem("docket.reviewer.scope");
     if (v) return v;
     return localStorage.getItem("docket.reviewer.all") === "1" ? "all" : "journal";
@@ -859,7 +867,7 @@ async function load(fromCache, refresh) {
   }
 }
 
-// A list as Docket gives it (read now, or the stored copy).
+// A list as Shinsa gives it (read now, or the stored copy).
 function applyListing(j) {
   setMode(j.mode);
   papers = j.papers || []; reviews = j.reviews || []; assignments = j.assignments || [];
@@ -1234,7 +1242,7 @@ function updateBar() {
   syncMenus();
 }
 
-// A CSV file (rows of cells) saved to Downloads by Docket itself, in the
+// A CSV file (rows of cells) saved to Downloads by Shinsa itself, in the
 // app and in a browser alike.
 const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 const saveCsv = (name, rows) => api("save_download", { name, text: "\ufeff" + rows.map((r) => r.map(csvCell).join(",")).join("\n") });
@@ -1493,7 +1501,7 @@ function noteReq(note) {
   return { ...rest, notify: true };
 }
 
-// The message telling the reviewers about their new deadline (kept while Docket runs).
+// The message telling the reviewers about their new deadline (kept while Shinsa runs).
 let xNote = null;
 const EXT_TPL = "Deadline extended";
 // `keep`: coming back from the preview or the templates, with the message as it was.
@@ -1517,9 +1525,9 @@ async function extendForm(keep) {
     <div class="muted small" id="xHow" style="margin-top:10px"></div>
     <div class="muted small" style="margin-top:8px">${due ? `Now due ${esc(longDate(due))} (${fromNow(due)}).`
       : dues.length > 1 ? `The selected reviews are due between ${esc(shortDate(dues[0]))} and ${esc(shortDate(dues[dues.length - 1]))}.` : ""}
-      PaperPlaza offers extensions of 1, 3, 7, 10, 14, 21 or 28 days; for another date Docket makes several in a row, as you would on the site.</div>
+      PaperPlaza offers extensions of 1, 3, 7, 10, 14, 21 or 28 days; for another date Shinsa makes several in a row, as you would on the site.</div>
     </div><div><div id="xCal"></div></div></div>
-    ${noteHtml("x", xNote, "Tell the reviewers about the new deadline", `After each extension that works, Docket sends this message through PaperPlaza's <em>Contact the reviewer</em>, as with <em>Message…</em>.
+    ${noteHtml("x", xNote, "Tell the reviewers about the new deadline", `After each extension that works, Shinsa sends this message through PaperPlaza's <em>Contact the reviewer</em>, as with <em>Message…</em>.
       <code>%deadline</code> is the new due date PaperPlaza answers. If an extension fails, no message is sent.`)}
     <div class="err" id="dErr"></div>`,
     `<button id="dClose">Close</button><button class="primary" id="dNext">Preview</button>`);
@@ -1568,9 +1576,9 @@ async function cancelForm(keep) {
   if (keep !== true) cNote.on = false;
   const n = selected.size;
   openDialog(`Cancel ${n} review request${n === 1 ? "" : "s"}`, `
-    <div class="note small">Each request is canceled on PaperPlaza as with <em>Cancel or uncancel the review request</em>, and Docket then checks that the status changed.
+    <div class="note small">Each request is canceled on PaperPlaza as with <em>Cancel or uncancel the review request</em>, and Shinsa then checks that the status changed.
       Received and already canceled reviews are skipped. Without the box below, nothing is e-mailed to the reviewers.</div>
-    ${noteHtml("c", cNote, "E-mail the reviewers that the request is canceled", `After each cancellation that works, Docket sends this message through PaperPlaza's <em>Contact the reviewer</em>, as with <em>Message…</em>.
+    ${noteHtml("c", cNote, "E-mail the reviewers that the request is canceled", `After each cancellation that works, Shinsa sends this message through PaperPlaza's <em>Contact the reviewer</em>, as with <em>Message…</em>.
       If a cancellation fails, no message is sent. (PaperPlaza's own <em>Send review cancellation notice</em> is not used.)`)}
     <div class="err" id="dErr"></div>`,
     `<button id="dClose">Close</button><button class="danger" id="dNext">Preview</button>`);
@@ -1789,7 +1797,7 @@ async function siteForm(kind, ids) {
     <textarea id="sText" style="min-height:260px">${esc(chosen ? norm(j.templates.find((t) => t.name === chosen).body) : siteLetter)}</textarea>
     <div class="muted small">PaperPlaza writes each reviewer's title and name in place of <code>%YOUR_TITLE% %YOUR_GIVEN_NAME% %YOUR_SURNAME%</code>
       (and of <code>%reviewerfirstname</code>, <code>%reviewerlastname</code>, <code>%reviewername</code>) and adds the paper's details below the letter.
-      Your templates' other placeholders work too: with values of the paper or the review (such as <code>%title</code> or <code>%deadline</code>), Docket reads each review first and sends it on its own.</div>
+      Your templates' other placeholders work too: with values of the paper or the review (such as <code>%title</code> or <code>%deadline</code>), Shinsa reads each review first and sends it on its own.</div>
     <div class="row"><label class="inline"><input type="checkbox" id="sCopy" ${j.copy_me ? "checked" : ""}> Send me a copy</label>
       ${repeat ? `<label class="inline"><input type="checkbox" id="sAttach" ${j.attach ? "checked" : ""}> Attach the submission</label>` : ""}</div>
     <div class="note small hidden" id="sReport"></div><div class="err" id="dErr"></div>`,
@@ -1961,7 +1969,7 @@ async function invitationForm(id) {
 }
 
 // Conferences: a delegate reviewer for one of your reviews (PaperCept's
-// "Manage Review Delegate Assignment" page). Docket finds the person, checks
+// "Manage Review Delegate Assignment" page). Shinsa finds the person, checks
 // the PIN, saves or removes the delegate; the invitation is sent on the site.
 async function delegateForm(id) {
   const a = aFind(id);
@@ -2000,7 +2008,7 @@ async function delegateForm(id) {
       <div class="row" style="margin-top:8px"><label class="inline">PIN <input type="text" class="num" id="dgPin" inputmode="numeric" value="${esc(d.checked_pin)}"></label><button id="dgCheck">Check</button>
         <span class="small">${d.checked_pin && d.checked ? esc(d.checked) : ""}</span></div>
       <div class="row"><button class="primary" id="dgSave" ${d.checked && d.checked_pin && !viewer && d.can_save ? "" : "disabled"} title="${esc(viewer || (d.checked ? "" : "Check a PIN first"))}">Save as delegate…</button></div>
-      <div class="muted small">Saving records the delegate on PaperCept; nothing is sent to them until the invitation is sent. If the person has no PIN, create it on PaperCept (Docket never creates PINs).</div>`;
+      <div class="muted small">Saving records the delegate on PaperCept; nothing is sent to them until the invitation is sent. If the person has no PIN, create it on PaperCept (Shinsa never creates PINs).</div>`;
     $("dgLook").onclick = () => { looked = $("dgName").value.trim(); run("delegate", { action: "lookup", name: looked }, "Looking up on PaperCept…"); };
     $("dgName").onkeydown = (e) => { if (e.key === "Enter") $("dgLook").click(); };
     $("dgCheck").onclick = () => check($("dgPin").value.trim());
@@ -2245,7 +2253,7 @@ function markForm(site, pin, name, orcid, preset = []) {
   const has = new Set([...(m ? m.tags : []), ...preset]);
   openMk(`Reviewer mark — ${name || (m && m.name) || pin}`, `
     ${x && x.linked ? `<div class="note small">This mark is on PIN ${esc(m.pin)} at ${esc(m.site_name)}, the same person by their ORCID (${esc(m.orcid)}). Changes apply there, and so here.</div>` : ""}
-    ${preset.length ? `<div class="note small">Suggested from what Docket has seen of their requests. Nothing is set until you save.</div>` : ""}
+    ${preset.length ? `<div class="note small">Suggested from what Shinsa has seen of their requests. Nothing is set until you save.</div>` : ""}
     <div class="list" style="max-height:none">${marks.tags.map((t, i) => `<label class="li" style="cursor:pointer">
       <input type="checkbox" data-mt="${i}" ${has.has(t.name) ? "checked" : ""}> <span class="mtag c-${esc(t.colour)}">${t.block ? "⛔ " : ""}${esc(t.name)}</span>
       <span class="muted small">${t.block ? "do not invite" : "warning only"}</span></label>`).join("")}</div>
@@ -2306,7 +2314,7 @@ function tagsEditForm(back) {
 async function dupForm() {
   let j;
   try { j = await api("duplicates", {}, "Looking for duplicate PINs…"); } catch (e) { return say(e.message); }
-  openMk("Possible duplicate PINs", `<div class="note small">Two PINs of one site with the same ORCID or e-mail, among the Reviewers lists and PIN lookups Docket has read.
+  openMk("Possible duplicate PINs", `<div class="note small">Two PINs of one site with the same ORCID or e-mail, among the Reviewers lists and PIN lookups Shinsa has read.
       “Same person” keeps the first PIN's mark (the second one's tags and note join it), and their track record and load then count both. PaperPlaza is not changed.</div>
     <div class="list" id="dpList" style="max-height:480px"></div><div class="err" id="mkErr"></div>`, `<button class="primary" id="mkClose">Close</button>`);
   $("mkClose").onclick = () => mkDlg.close();
@@ -2381,9 +2389,9 @@ async function reviewerDetails(pin, name) {
   if ($("dCopy")) $("dCopy").onclick = () => navigator.clipboard.writeText(mails.join(", ")).then(() => { $("dCopy").textContent = "Copied"; });
   closeOnly();
 }
-// What Docket has seen of a reviewer's requests (history.rs), newest first.
+// What Shinsa has seen of a reviewer's requests (history.rs), newest first.
 function trackHtml(t) {
-  if (!t || !t.requests) return `<span class="muted small">Nothing seen yet: Docket remembers the review requests it reads from now on.</span>`;
+  if (!t || !t.requests) return `<span class="muted small">Nothing seen yet: Shinsa remembers the review requests it reads from now on.</span>`;
   const late = (x) => x.days_late === null || x.days_late === undefined ? "" : x.days_late > 0 ? ` · <span class="overdue">${x.days_late} day${x.days_late === 1 ? "" : "s"} late</span>` : " · on time";
   const rows = t.items.slice(0, 12).map((x) => `${esc(x.journal)} ${esc(x.paper_id)}${x.version ? `.${esc(x.version)}` : ""} <span class="muted small">· ${esc(x.state.toLowerCase())}${x.date ? ` ${esc(shortDate(x.date))}` : ""}${late(x)}${x.reminders ? ` · reminded ${x.reminders}×` : ""}${x.recommendation ? ` · ${esc(x.recommendation)}` : ""}</span>`);
   const more = t.items.length > 12 ? `<div class="muted small">and ${t.items.length - 12} more</div>` : "";
@@ -2480,7 +2488,7 @@ function tagsForm(pid) {
   if (!p) return;
   const tags = p.tags || [];
   openDialog(`Tags of ${p.number}`, `
-    <div class="note small">PaperPlaza's tags on this paper. Docket writes them seen by you only (“My eyes only”); a tag others can see is changed on PaperPlaza.</div>
+    <div class="note small">PaperPlaza's tags on this paper. Shinsa writes them seen by you only (“My eyes only”); a tag others can see is changed on PaperPlaza.</div>
     ${tags.length ? tags.map((t) => `<div style="margin:8px 0">${tagBox(t).replace("margin-left: 6px", "")} <span class="small muted" data-tgd="${esc(t.id)}">reading…</span></div>`).join("") : `<div class="muted small">No tags yet.</div>`}
     <h4 id="tgHead" style="margin:16px 0 4px">New tag</h4>
     <div class="row"><select id="tgColour" style="width:auto">${TAG_COLOURS.map(([n, bg, fg]) => `<option value="${n}" style="background:${bg}; color:${fg}">${n}</option>`).join("")}</select>
@@ -2599,7 +2607,7 @@ function wireCards() {
   };
 }
 function schedList(report) {
-  const intro = `<div class="note small">Schedules are checked every 30 minutes while this app is open (and with <code>docket run-schedules</code>).
+  const intro = `<div class="note small">Schedules are checked every 30 minutes while this app is open (and with <code>shinsa run-schedules</code>).
     ${S.viewer ? "<strong>Viewer mode:</strong> checks only record what would be done; nothing is sent." : ""}</div>`;
   const rep = report && report.length ? `<div class="note small">${report.map(esc).join("<br>")}</div>` : "";
   openDialog("Automatic invitations", intro + rep + (schedules.length ? schedules.map((s) => schedCard(s)).join("") : `<div class="muted">No schedules yet. Use “Automatic invitations…” on a paper.</div>`),
@@ -2639,7 +2647,7 @@ async function autoForm(pid, opts = {}) {
     const l = load[pin];
     if (!l) return "";
     const parts = [l.open ? `${l.open} open review${l.open === 1 ? "" : "s"} with you` : "", l.last_requested ? `last asked ${fmt(l.last_requested)}` : ""].filter(Boolean);
-    return `<div class="small ${l.busy ? "" : "muted"}" ${l.busy ? `style="color:var(--warn)" title="Automatic invitations pass over them while this lasts (Settings → Invitations)"` : `title="On every site, from what Docket has seen"`}>${esc(parts.join(" · "))}${l.busy ? ` · ${esc(l.busy)}` : ""}</div>`;
+    return `<div class="small ${l.busy ? "" : "muted"}" ${l.busy ? `style="color:var(--warn)" title="Automatic invitations pass over them while this lasts (Settings → Invitations)"` : `title="On every site, from what Shinsa has seen"`}>${esc(parts.join(" · "))}${l.busy ? ` · ${esc(l.busy)}` : ""}</div>`;
   };
   const version = p.number.split(".").pop();
   const onPaper = new Map(reviews.filter((r) => r.paper_id === pid && !r.from_submission && r.version === version).map((r) => [r.pin, r.state]));
@@ -2662,7 +2670,7 @@ async function autoForm(pid, opts = {}) {
   openDialog(`Reviewers and automatic invitations — ${p.number}`, `
     <div class="note small">The tool keeps <em>invited at once</em> reviewers invited or accepted for this version, taking names from the order on the left.
       When someone declines (or, if ticked, does not answer in time), the next name is invited. It stops when <em>needed</em> reviewers have accepted.
-      Reviews you requested by hand count. Docket never cancels a request: an unanswered one stays open on PaperPlaza.
+      Reviews you requested by hand count. Shinsa never cancels a request: an unanswered one stays open on PaperPlaza.
       ${S.viewer ? "<br><strong>Viewer mode:</strong> the schedule is saved and checked, but nothing is sent and your Reviewers list is not changed." : ""}
       <br><em>Invite now</em> sends the invitations right away to the names ticked in the order, or, with none ticked, to everyone not invited yet.
       Drag a name by its handle (⋮⋮) to change the order.</div>
@@ -2823,7 +2831,7 @@ async function autoForm(pid, opts = {}) {
       return `<div class="li" data-cpin="${esc(c.pin)}" data-cname="${esc(c.name)}"><span class="badge" title="Recommendation score (0–100)">${c.score}</span><div class="grow">${esc(c.name)} <span class="muted small">(${c.title ? `${esc(c.title)}, ` : ""}${esc(c.pin)}) · ${esc(c.affiliation)}</span>${markChips(mkOf(c.pin))}
         ${c.in_list ? "" : `<span class="small" style="color:var(--warn)"> · not on your list</span>`}
         ${c.conflict ? `<div class="small err" style="margin:0">Possible conflict: ${esc(c.conflict)}</div>` : ""}
-        ${track[c.pin] ? `<div class="small muted" title="What Docket has seen of their review requests">With you: ${esc(track[c.pin])}</div>` : ""}
+        ${track[c.pin] ? `<div class="small muted" title="What Shinsa has seen of their review requests">With you: ${esc(track[c.pin])}</div>` : ""}
         ${loadHtml(c.pin)}
         ${c.reasons.map((r) => `<div class="small" style="color:var(${r.startsWith("moved down") ? "--warn" : "--ok"})">${esc(r)}</div>`).join("")}</div>
         ${why ? `<span class="muted small">${esc(why)}</span>` : `<button data-add="${esc(c.pin)}">Add</button>`}</div>`;
@@ -3039,13 +3047,13 @@ async function setAllSchedules(state) {
 async function exportSettings() {
   try {
     const j = await api("settings_export", {}, "Exporting the settings…");
-    say(`Saved as ${j.path} (shown in the ${FILER}).\n\nIt contains your logins and PINs for each site, your journal and role choices, your message templates and signature, your decision templates, your automatic invitations, site notes (with what was already sent) and your memos on reviews. Passwords are not included: they stay in this ${WIN ? "PC's Credential Manager" : LINUX ? "computer's keyring" : "Mac's Keychain"}, and on the other computer you type each one once.\n\nKeep this file private. On the other computer: File → Import Settings… in Docket.`);
+    say(`Saved as ${j.path} (shown in the ${FILER}).\n\nIt contains your logins and PINs for each site, your journal and role choices, your message templates and signature, your decision templates, your automatic invitations, site notes (with what was already sent) and your memos on reviews. Passwords are not included: they stay in this ${WIN ? "PC's Credential Manager" : LINUX ? "computer's keyring" : "Mac's Keychain"}, and on the other computer you type each one once.\n\nKeep this file private. On the other computer: File → Import Settings… in Shinsa.`);
   } catch (e) { say(e.message); }
 }
 
 function importSettings() {
   openDialog("Import settings", `
-    <div class="note small">Replaces this computer's Docket settings with the ones exported from another computer (File → Export Settings…):
+    <div class="note small">Replaces this computer's Shinsa settings with the ones exported from another computer (File → Export Settings…):
       logins and PINs, journal and role choices, message and decision templates, signature, automatic invitations, site notes and memos on reviews.
       The current settings are first saved in a backup folder, and you are logged out. Passwords are not in the export: type them once at the next login.</div>
     <label for="importFile">Settings file</label><input type="file" id="importFile" accept=".json,application/json">
@@ -3065,7 +3073,7 @@ function importSettings() {
       renderHeader(); updateBar(); showLogin();
       const active = schedules.filter((s) => s.state === "active").length;
       say(`Settings imported. The previous ones are in\n${j.backup}\n\nLog in again (the password is asked once).` +
-        (active ? `\n\n${active} automatic invitation schedule${active === 1 ? " is" : "s are"} active. If Docket also stays open on the other computer, both will send them: pause them on one of the two.` : ""));
+        (active ? `\n\n${active} automatic invitation schedule${active === 1 ? " is" : "s are"} active. If Shinsa also stays open on the other computer, both will send them: pause them on one of the two.` : ""));
     } catch (e) { $("dErr").textContent = e.message; }
   };
 }
@@ -3113,11 +3121,13 @@ async function settingsForm(tab, msg) {
     <div class="muted small" style="margin-left:24px">${note}</div>`;
   const panes = {
     general: `
+      <h3>App icon</h3><div class="iconPick" role="radiogroup" aria-label="App icon">${(c.icons || []).map((i) => `<label class="iconOpt"><input type="radio" name="sIcon" value="${esc(i.name)}" ${c.icon === i.name ? "checked" : ""}><img src="/icon.png?n=${encodeURIComponent(i.name)}" width="48" height="48" alt=""><span>${esc(i.label)}</span></label>`).join("")}</div>
+      <div class="muted small">${NATIVE ? "The Dock icon while Shinsa runs, and the browser tab's. In Finder and Launchpad, Shinsa keeps the Ensō." : WIN ? "The icon near the clock (within half a minute) and the browser tab's. The program file keeps the Ensō." : "The browser tab's icon."}</div>
       ${NATIVE ? `<h3>Dock icon</h3><select id="sDock" style="width:auto">${opt("", c.dock, "While a window is open")}${opt("always", c.dock, "Always")}${opt("never", c.dock, "Never (menu bar only)")}</select>
-        <div class="muted small">macOS shows Docket's menus only while it has a Dock icon; with “Never”, use the menu-bar icon.</div>` : ""}
+        <div class="muted small">macOS shows Shinsa's menus only while it has a Dock icon; with “Never”, use the menu-bar icon.</div>` : ""}
       <div class="${LINUX ? "hidden" : ""}"><h3>Start</h3>
-      <label class="inline"><input type="checkbox" id="sLogin" ${ck(c.open_at_login)} ${c.can_open_at_login || c.open_at_login ? "" : "disabled"}> ${WIN ? "Open Docket at login, in the background (icon near the clock)" : "Open Docket at login, in the menu bar"}</label>
-      <div class="muted small">${c.can_open_at_login ? `With automatic login (Accounts &amp; data), it logs in by itself with the password saved in the ${VAULT}, so automatic invitations and site notes keep running.` : "Only Docket.app can open at login (not the version started from a terminal)."}</div></div>
+      <label class="inline"><input type="checkbox" id="sLogin" ${ck(c.open_at_login)} ${c.can_open_at_login || c.open_at_login ? "" : "disabled"}> ${WIN ? "Open Shinsa at login, in the background (icon near the clock)" : "Open Shinsa at login, in the menu bar"}</label>
+      <div class="muted small">${c.can_open_at_login ? `With automatic login (Accounts &amp; data), it logs in by itself with the password saved in the ${VAULT}, so automatic invitations and site notes keep running.` : "Only Shinsa.app can open at login (not the version started from a terminal)."}</div></div>
       <div class="${NOTMAC ? "hidden" : ""}"><h3>Notifications</h3>
       <label class="inline"><input type="checkbox" id="sNInv" ${ck(c.notify.invitations)}> Automatic invitations</label>
       <label class="inline"><input type="checkbox" id="sNNotes" ${ck(c.notify.notes)}> Site notes sent or waiting for approval</label>
@@ -3126,11 +3136,11 @@ async function settingsForm(tab, msg) {
       <label class="inline"><input type="checkbox" id="sNLate" ${ck(c.notify.overdue)}> A review is past its due date</label>
       <label class="inline"><input type="checkbox" id="sNReady" ${ck(c.notify.ready)}> All the reviews of a paper are in</label>
       <label class="inline"><input type="checkbox" id="sNMine" ${ck(c.notify.mine)}> As a reviewer: a new request, a review due within 3 days or overdue</label>
-      <div class="muted small">For these, Docket reads the open list again at each check (Automation → check interval) while it is logged in: the journal's reviews as an editor, your review requests (in every journal if “All journals” is ticked) as a reviewer.</div></div>
+      <div class="muted small">For these, Shinsa reads the open list again at each check (Automation → check interval) while it is logged in: the journal's reviews as an editor, your review requests (in every journal if “All journals” is ticked) as a reviewer.</div></div>
       <h3>New releases</h3>
-      <label class="inline"><input type="checkbox" id="sUpd" ${ck(c.check_updates)}> Look for a new release of Docket once a day</label>
-      <button class="link small" id="sUpdNow">Check now</button> <span class="small muted" id="sUpdRes">You have Docket ${esc(c.version || "")}.</span>
-      <div class="muted small">Asks github.com for the latest release, with nothing but Docket's name and version. Nothing is downloaded or installed: a line at the top links to the release page.</div>
+      <label class="inline"><input type="checkbox" id="sUpd" ${ck(c.check_updates)}> Look for a new release of Shinsa once a day</label>
+      <button class="link small" id="sUpdNow">Check now</button> <span class="small muted" id="sUpdRes">You have Shinsa ${esc(c.version || "")}.</span>
+      <div class="muted small">Asks github.com for the latest release, with nothing but Shinsa's name and version. Nothing is downloaded or installed: a line at the top links to the release page.</div>
       <h3>Table</h3>
       <div class="row"><label class="inline">Show at first <select id="sFilter" style="width:auto">${FILTERS.editor.map(([v, l]) => opt(v, c.table.filter || "open", l)).join("")}</select></label>
         <label class="inline"><input type="checkbox" id="sAll" ${ck(c.table.include_all)}> Papers with any status</label>
@@ -3138,7 +3148,7 @@ async function settingsForm(tab, msg) {
     automation: `
       <label class="inline"><input type="checkbox" id="sPaused" ${ck(a.paused)}> <strong>Pause all automation</strong> (automatic invitations and site notes)</label>
       <div class="row" style="margin-top:6px"><label class="inline">Check every <select id="sEvery" style="width:auto">${[15, 30, 60].map((m) => opt(m, a.every_minutes, m + " minutes")).join("")}</select></label>
-        <span class="muted small">while Docket is open (also with its windows closed)</span></div>
+        <span class="muted small">while Shinsa is open (also with its windows closed)</span></div>
       <div class="row"><label class="inline"><input type="checkbox" id="sHours" ${ck(!!a.hours)}> Send only from</label>
         <select id="sFrom" style="width:auto">${hours(h[0])}</select> to <select id="sTo" style="width:auto">${hours(h[1])}</select>
         <label class="inline"><input type="checkbox" id="sWeek" ${ck(a.weekdays_only)}> Monday to Friday only</label></div>
@@ -3187,7 +3197,7 @@ async function settingsForm(tab, msg) {
         <input type="text" class="num" id="iMaxOpen" value="${c.invite_defaults.max_open || 2}"> open reviews with you</label></div>
       <div class="row"><label class="inline"><input type="checkbox" id="iCoolOn" ${ck(c.invite_defaults.cooldown_days > 0)}> was asked in the last
         <input type="text" class="num" id="iCool" value="${c.invite_defaults.cooldown_days || 60}"> days</label></div>
-      <div class="muted small">On every site (one person's PINs are linked by their ORCID, or because you said they are the same person), from what Docket has seen.
+      <div class="muted small">On every site (one person's PINs are linked by their ORCID, or because you said they are the same person), from what Shinsa has seen.
         Find reviewers shows it under each name and asks before you add them.</div>
       <h3>Reviewer marks</h3>
       <div class="muted small">Your tags and notes on reviewers (Retired, Non-responsive, …): “do not invite” ones are hidden in the reviewer picker and skipped by automatic invitations.</div>
@@ -3210,9 +3220,9 @@ async function settingsForm(tab, msg) {
       <h3>Accounts</h3>
       <div class="muted small">Your login on each site. Connect logs in to every ticked site at once. Passwords are kept in the ${esc(VAULT)}, never in a file. Each row is saved with its own Save button.</div>
       <div id="aRows">${accountRows(true)}</div>
-      <label class="inline" style="margin-top:10px"><input type="checkbox" id="aAuto" ${ck(c.auto_login)}> Connect automatically when Docket starts (with the saved passwords)</label>
+      <label class="inline" style="margin-top:10px"><input type="checkbox" id="aAuto" ${ck(c.auto_login)}> Connect automatically when Shinsa starts (with the saved passwords)</label>
       <h3>Simultaneous logins</h3>
-      <div class="muted small">Tests once whether the site open now lets Docket use two logins of your account at the same time (to read it faster later). Both log in in viewer mode, only read pages, and log out at the end.</div>
+      <div class="muted small">Tests once whether the site open now lets Shinsa use two logins of your account at the same time (to read it faster later). Both log in in viewer mode, only read pages, and log out at the end.</div>
       <div class="row"><button id="aTestLogins" ${S.logged_in ? "" : "disabled"}>Test simultaneous logins</button></div>
       <div id="aTestOut" class="small" style="white-space:pre-wrap"></div>
       <label class="inline"><input type="checkbox" id="aViewer" ${ck(c.viewer)}> Viewer mode at login (look only: nothing is sent)</label>
@@ -3221,7 +3231,7 @@ async function settingsForm(tab, msg) {
       <div class="muted small">${esc(c.folder)}</div>
       <h3>Stored site data</h3>
       <label class="inline"><input type="checkbox" id="aCache" ${ck(c.keep_site_copy)}> Keep a copy of the sites' lists on this computer</label>
-      <div class="muted small">When you open a journal, its last list shows at once while Docket reads it again; nothing can be sent until that is done.
+      <div class="muted small">When you open a journal, its last list shows at once while Shinsa reads it again; nothing can be sent until that is done.
         Reviewers lists and reviewers looked up by PIN are reused for 7 days (<em>Read it again</em> reads them anew), abstracts until they change.
         Review texts and files are not part of it (see below). Kept in the settings folder (<code>site-cache</code>), not in a settings export. Turning this off deletes the copy.</div>
       <div class="row"><button id="aForget" ${c.site_copy_bytes ? "" : "disabled"}>Forget the stored copy</button><span class="muted small" id="aCacheSize">${c.site_copy_bytes ? `${bytesText(c.site_copy_bytes)} stored` : "Nothing stored"}</span></div>
@@ -3250,7 +3260,7 @@ async function settingsForm(tab, msg) {
     $("sUpdRes").textContent = "Asking GitHub…";
     try {
       const u = await api("update_status", { force: true });
-      $("sUpdRes").textContent = u.error ? `Could not ask GitHub: ${u.error}` : u.newer ? `Docket ${u.latest.replace(/^v/, "")} is available (you have ${u.current}).` : `You have the latest release (${u.current}).`;
+      $("sUpdRes").textContent = u.error ? `Could not ask GitHub: ${u.error}` : u.newer ? `Shinsa ${u.latest.replace(/^v/, "")} is available (you have ${u.current}).` : `You have the latest release (${u.current}).`;
       if (u.newer && !VIEW) checkUpdate();
     } catch (err) { $("sUpdRes").textContent = err.message; }
   };
@@ -3260,6 +3270,7 @@ async function settingsForm(tab, msg) {
   const read = () => ({
     cfg: {
       ...(NATIVE ? { dock: $("sDock").value } : {}),
+      icon: (document.querySelector('input[name="sIcon"]:checked') || { value: "" }).value,
       check_updates: $("sUpd").checked,
       notify: { invitations: $("sNInv").checked, notes: $("sNNotes").checked, problems: $("sNProb").checked,
         received: $("sNRec").checked, overdue: $("sNLate").checked, ready: $("sNReady").checked, mine: $("sNMine").checked },
@@ -3295,6 +3306,10 @@ async function settingsForm(tab, msg) {
     await api("notes_save", x.notes);
     if (x.signature !== was.signature) await api("templates_save", { signature: x.signature, list: tpl.list });
     if (NATIVE && x.cfg.dock !== was.cfg.dock) native({ cmd: "dock", data: x.cfg.dock });
+    if (x.cfg.icon !== was.cfg.icon) {
+      if (NATIVE) native({ cmd: "icon", data: x.cfg.icon });
+      $("favicon").href = "/icon.png?v=" + Date.now();
+    }
     S = await api("state");
     tell("settings");
     await loadAutoStatus();
@@ -3362,14 +3377,14 @@ async function settingsForm(tab, msg) {
   $("aImport").onclick = () => leave(() => { if (VIEW) { native({ cmd: "command", data: "settings-import" }); native({ cmd: "close" }); } else importSettings(); });
   $("aFolder").onclick = () => api("reveal_settings").catch((e) => { $("dErr").textContent = e.message; });
   $("aTextsForget").onclick = async () => {
-    if (!(await ask("Delete every review, letter and message Docket kept for searching? They stay on PaperPlaza.", "Delete"))) return;
+    if (!(await ask("Delete every review, letter and message Shinsa kept for searching? They stay on PaperPlaza.", "Delete"))) return;
     try { await api("texts_forget"); $("aTextsSize").textContent = "Nothing kept"; $("aTextsForget").disabled = true; } catch (e) { $("dErr").textContent = e.message; }
   };
   $("aForget").onclick = async () => {
     try { await api("site_copy_forget"); $("aCacheSize").textContent = "Nothing stored"; $("aForget").disabled = true; } catch (e) { $("dErr").textContent = e.message; }
   };
   if (n.no_journal && editor && !msg) $("sMsg").textContent = `Site notes are on but for no journal: they will be turned on for ${S.journal.name} when you save.`;
-  if ($("sLogin").checked && !c.auto_login) $("sMsg").textContent = "Open at login is on, but automatic login is off (Accounts & data): Docket will wait for you to log in.";
+  if ($("sLogin").checked && !c.auto_login) $("sMsg").textContent = "Open at login is on, but automatic login is off (Accounts & data): Shinsa will wait for you to log in.";
 
   let entries = null;
   async function drawActivity() {
@@ -3379,11 +3394,11 @@ async function settingsForm(tab, msg) {
     $("vCount").textContent = `${rows.length} of ${entries.length}`;
     $("vList").innerHTML = rows.length ? `<table class="small"><thead><tr><th>When</th><th>Journal</th><th>Paper</th><th>What</th><th>Reviewer</th><th>Result</th></tr></thead><tbody>${
       rows.slice(0, 1000).map((e) => `<tr><td class="nowrap">${esc(e.at)}</td><td>${esc(e.journal)}</td><td class="nowrap">${esc(e.paper)}</td><td>${esc(e.kind)}</td><td>${esc(e.who)}</td>
-        <td ${e.ok ? "" : `style="color:var(--danger)"`}>${esc(e.text)}</td></tr>`).join("")}</tbody></table>` : `<div class="muted small">Nothing yet. Everything Docket sends by itself is listed here.</div>`;
+        <td ${e.ok ? "" : `style="color:var(--danger)"`}>${esc(e.text)}</td></tr>`).join("")}</tbody></table>` : `<div class="muted small">Nothing yet. Everything Shinsa sends by itself is listed here.</div>`;
     $("vCsv").onclick = async () => {
       const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
       const text = [["When", "Site", "Journal", "Paper", "What", "Reviewer", "Result", "OK"], ...rows.map((e) => [e.at, e.site, e.journal, e.paper, e.kind, e.who, e.text, e.ok ? "yes" : "no"])].map((r) => r.map(cell).join(",")).join("\n");
-      try { await api("save_download", { name: "Docket activity.csv", text }); } catch (e) { $("dErr").textContent = e.message; }
+      try { await api("save_download", { name: "Shinsa activity.csv", text }); } catch (e) { $("dErr").textContent = e.message; }
     };
   }
   $("vKind").onchange = drawActivity;
@@ -3526,7 +3541,7 @@ let calLayers = { mine: true, reviews: true, decisions: true };
 try { calLayers = { ...calLayers, ...JSON.parse(localStorage.getItem("docket.calendar.layers") || "{}") }; } catch { /* defaults */ }
 const saveLayers = () => { try { localStorage.setItem("docket.calendar.layers", JSON.stringify(calLayers)); } catch { /* not kept */ } };
 
-// Docket's deadlines by day: open reviews of the current versions, and the papers' decisions.
+// Shinsa's deadlines by day: open reviews of the current versions, and the papers' decisions.
 function deadlinesByDay() {
   const by = new Map();
   const add = (day, x) => { if (!day) return; if (!by.has(day)) by.set(day, []); by.get(day).push(x); };
@@ -3576,8 +3591,8 @@ async function askCalendar(redraw) {
 function accessNote(small) {
   if (calStatus === "ask") return `<div class="small muted cal-access">${small ? "" : "Your own events (from the Calendar app) can show here too. "}<button type="button" class="link small" data-calask>${small ? "Show my calendar's events too…" : "Allow access to my calendar…"}</button></div>`;
   if (calStatus === "asking") return `<div class="small muted cal-access">Answer macOS's question about the calendar…</div>`;
-  if (calStatus === "denied") return `<div class="small muted cal-access">Docket may not read your calendar. To show your events, allow it in System Settings → Privacy &amp; Security → Calendars${small ? "" : ", then close this window and open it again"}.</div>`;
-  if (calStatus === "unavailable" && !small) return `<div class="small muted cal-access">${NOTMAC ? `Your own calendar's events are not shown on ${WIN ? "Windows" : "Linux"} yet: only the deadlines.` : "Your own events show in Docket.app (not when Docket runs from a terminal)."}</div>`;
+  if (calStatus === "denied") return `<div class="small muted cal-access">Shinsa may not read your calendar. To show your events, allow it in System Settings → Privacy &amp; Security → Calendars${small ? "" : ", then close this window and open it again"}.</div>`;
+  if (calStatus === "unavailable" && !small) return `<div class="small muted cal-access">${NOTMAC ? `Your own calendar's events are not shown on ${WIN ? "Windows" : "Linux"} yet: only the deadlines.` : "Your own events show in Shinsa.app (not when Shinsa runs from a terminal)."}</div>`;
   return "";
 }
 // One day's deadlines and events, for the side list and the small calendars.
@@ -3593,7 +3608,7 @@ function wireDayLinks(box) {
   for (const b of box.querySelectorAll("[data-cpid], [data-caid]")) b.onclick = (e) => { e.stopPropagation(); if (b.dataset.cpid) paperWindow(b.dataset.cpid); else if (b.dataset.caid) assignmentDetails(b.dataset.caid); };
 }
 
-// The deadlines of every journal read, as ~/Downloads/Docket deadlines.ics (ics.rs).
+// The deadlines of every journal read, as ~/Downloads/Shinsa deadlines.ics (ics.rs).
 async function wireIcs() {
   const msg = (s, err) => { $("cIcsMsg").textContent = s; $("cIcsMsg").className = err ? "err small" : "muted small"; };
   const about = (j) => `${j.count} deadline${j.count === 1 ? "" : "s"} from ${j.places} list${j.places === 1 ? "" : "s"} read`;
@@ -3655,7 +3670,7 @@ async function todayForm() {
         <div class="list">${l.map((x) => `<div class="li" data-td="${items.indexOf(x)}" title="Right-click for what you can do"><div class="grow"><strong>${esc(x.number)}</strong>
           <span class="muted small">${esc(x.site_name)} · ${esc(x.journal)}${x.who ? ` · ${esc(x.who)}` : ""}</span><div class="small">${esc(x.text)}</div></div>
           <span class="muted small">${x.current ? "" : x.at ? `as of ${esc(x.at)}` : ""}</span></div>`).join("")}</div>`).join("")
-        : `<div class="card muted">Nothing needs you in the lists Docket has.</div>`}
+        : `<div class="card muted">Nothing needs you in the lists Shinsa has.</div>`}
       <div class="small muted" style="margin-top:12px">From: ${src || "no list yet"}. ${j.stored ? "Other journals are as last read: open one (right-click a line) to bring it up to date."
         : "Only the open list is used: the stored copy of the sites' lists is off (Settings → Accounts &amp; data)."}
         Limits from Settings → Invitations (reviewers needed, days without an answer).</div>`;
@@ -3665,13 +3680,13 @@ async function todayForm() {
   draw();
 }
 
-// ---- Search what Docket keeps on this computer (never the sites).
+// ---- Search what Shinsa keeps on this computer (never the sites).
 function searchWindow() { popOut("search", {}, "Search stored data", [960, 780], () => searchForm()); }
-const SEARCH_KINDS = { paper: "Papers", text: "Reviews, letters and messages", mine: "Your own reviews", memo: "Your memos", mark: "Reviewer marks", activity: "Sent by Docket" };
+const SEARCH_KINDS = { paper: "Papers", text: "Reviews, letters and messages", mine: "Your own reviews", memo: "Your memos", mark: "Reviewer marks", activity: "Sent by Shinsa" };
 async function searchForm() {
   openDialog("Search stored data", `
-    <div class="note small">Searches what Docket keeps on this computer: the papers of the lists it stored (title, authors, keywords, abstract, reviewers' names),
-      your own reviews, your memos, your reviewer marks, what Docket sent by itself, and the reviews and letters you opened if Settings → Accounts &amp; data keeps them.
+    <div class="note small">Searches what Shinsa keeps on this computer: the papers of the lists it stored (title, authors, keywords, abstract, reviewers' names),
+      your own reviews, your memos, your reviewer marks, what Shinsa sent by itself, and the reviews and letters you opened if Settings → Accounts &amp; data keeps them.
       Nothing is sent to the sites.</div>
     <input type="search" id="srQ" placeholder="Words to find (all of them), e.g. a name, a keyword, a paper number…" style="width:100%">
     <div id="srBody" style="margin-top:8px"></div><div class="err" id="dErr"></div>`, `<button class="primary" id="dClose">Close</button>`);
@@ -3726,7 +3741,7 @@ async function ackForm(year) {
   try { j = await api("acknowledgements", { year: year || new Date().getFullYear() }, "Counting the reviews…"); } catch (e) { return say(e.message); }
   if (!year && !j.list.length && j.years.length) return ackForm(j.years[0]);
   openDialog("Reviewer acknowledgements", `
-    <div class="note small">The reviewers who sent you a review in a year (by the day it was received), from what Docket has seen since it was installed, by site and journal:
+    <div class="note small">The reviewers who sent you a review in a year (by the day it was received), from what Shinsa has seen since it was installed, by site and journal:
       for a journal's thank-you list or your editor's report. Right-click a name for a proof of review.</div>
     <div class="row"><label class="inline">Year <select id="akYear" style="width:auto">${(j.years.length ? j.years : [j.year]).map((y) => `<option ${y === j.year ? "selected" : ""}>${y}</option>`).join("")}</select></label>
       <select id="akJ" style="width:auto"><option value="">every journal</option>${[...new Set(j.list.map((x) => `${x.site_name} · ${x.journal}`))].map((t) => `<option>${esc(t)}</option>`).join("")}</select>
@@ -3741,14 +3756,14 @@ async function ackForm(year) {
     const l = rows();
     $("akList").innerHTML = l.map((x) => `<div class="li" data-ak="${j.list.indexOf(x)}"><div class="grow">${esc(x.name || "(name not seen)")} <span class="muted small">(${esc(x.pin)}) · ${esc(x.site_name)} · ${esc(x.journal)}</span>
         <div class="small muted">${x.count} review${x.count === 1 ? "" : "s"}: ${x.dates.map((d) => esc(fmt(d))).join(", ")}</div></div></div>`).join("")
-      || `<div class="li muted small">No review received in ${j.year} among what Docket has seen.</div>`;
+      || `<div class="li muted small">No review received in ${j.year} among what Shinsa has seen.</div>`;
     for (const row of document.querySelectorAll("[data-ak]")) row.oncontextmenu = (e) => { const x = j.list[Number(row.dataset.ak)]; openMenu(e, [{ label: "Proof of review…", run: () => proofForm(x, j) }]); };
   };
   $("akYear").onchange = () => ackForm(Number($("akYear").value));
   $("akQ").oninput = draw; $("akJ").onchange = draw;
   $("akCopy").onclick = () => navigator.clipboard.writeText(rows().map((x) => x.name).join("; ")).then(() => { $("akCopy").textContent = "Copied"; });
   $("akCsv").onclick = async () => {
-    try { await saveCsv(`Docket reviewers ${j.year}.csv`, [["Reviewer", "PIN", "Site", "Journal", "Reviews", "Received on"], ...rows().map((x) => [x.name, x.pin, x.site_name, x.journal, x.count, x.dates.join("; ")])]); }
+    try { await saveCsv(`Shinsa reviewers ${j.year}.csv`, [["Reviewer", "PIN", "Site", "Journal", "Reviews", "Received on"], ...rows().map((x) => [x.name, x.pin, x.site_name, x.journal, x.count, x.dates.join("; ")])]); }
     catch (e) { $("dErr").textContent = e.message; }
   };
   draw();
@@ -3768,13 +3783,13 @@ function proofForm(x, j) {
   };
 }
 
-// ---- A newer release of Docket (asked of GitHub once a day, Settings → General).
+// ---- A newer release of Shinsa (asked of GitHub once a day, Settings → General).
 async function checkUpdate() {
   let u;
   try { u = await api("update_status"); } catch { return; }
   const b = $("updBanner");
   if (!b || !u.offer) { if (b) b.classList.add("hidden"); return; }
-  b.innerHTML = `Docket ${esc(u.latest.replace(/^v/, ""))} is available (you have ${esc(u.current)}). <a href="${esc(u.url)}" target="_blank" rel="noopener">See the release</a>
+  b.innerHTML = `Shinsa ${esc(u.latest.replace(/^v/, ""))} is available (you have ${esc(u.current)}). <a href="${esc(u.url)}" target="_blank" rel="noopener">See the release</a>
     · <button class="link small" id="updLater">Not now</button>`;
   b.classList.remove("hidden");
   $("updLater").onclick = async () => { b.classList.add("hidden"); try { await api("update_status", { dismiss: u.latest }); } catch {} };
@@ -3782,7 +3797,7 @@ async function checkUpdate() {
 
 // ---- Timeline: each paper from submission to its decision, its reviewers,
 // statistics, and the reviewers' timeliness. Built from the papers and
-// reviews loaded, what Docket remembers of each review, and the papers' Log
+// reviews loaded, what Shinsa remembers of each review, and the papers' Log
 // pages (read once, then kept on this computer).
 function timelineWindow() { popOut("timeline", {}, "Timeline", [1440, 900], () => timelineForm()); }
 const TL_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -4082,7 +4097,7 @@ async function timelineForm() {
       }
       name = "papers";
     }
-    try { await saveCsv(`Docket timeline ${name} ${(S.journal && S.journal.code) || ""} ${now}.csv`.replace(/\s+/g, " "), rows); } catch (e) { say(e.message); }
+    try { await saveCsv(`Shinsa timeline ${name} ${(S.journal && S.journal.code) || ""} ${now}.csv`.replace(/\s+/g, " "), rows); } catch (e) { say(e.message); }
   };
   // Suggested, never set by itself: "Non-responsive" for those who left
   // SUGGEST_UNANSWERED or more requests unanswered.
@@ -4397,7 +4412,7 @@ function wireCalPanel(fields) {
 }
 
 // ------------------------------------------------ decisions (drafts only)
-// Docket saves draft decisions on PaperPlaza's decision page and can e-mail
+// Shinsa saves draft decisions on PaperPlaza's decision page and can e-mail
 // the handlers ticked; executing a decision is left to PaperPlaza.
 const currentReviews = (p) => reviews.filter((r) => r.paper_id === p.id && isCurrentRound(r, p));
 const neededFor = (p) => { const s = schedFor(p.id); return (s && s.needed) || (prefs().invite_defaults || {}).needed || 2; };
@@ -4639,7 +4654,7 @@ async function decisionForm(pid, carry) {
     yes: page.questions.filter((q) => q.checked).map((q) => q.index), mail: page.handlers.filter((h) => h.checked).map((h) => h.pin) };
   const tplOpts = (part) => tpls.list.filter((t) => t.part === part).map((t) => `<option>${esc(t.name)}</option>`).join("");
   openDialog(`Decision — ${p.number}`, `
-    <div class="note small">Docket saves your decision as a <strong>draft</strong> on PaperPlaza's decision page and, with <em>Save and notify</em>, e-mails the people ticked, as PaperPlaza's
+    <div class="note small">Shinsa saves your decision as a <strong>draft</strong> on PaperPlaza's decision page and, with <em>Save and notify</em>, e-mails the people ticked, as PaperPlaza's
       “Save … and send an e-mail notification” does. It never executes a decision: do that on PaperPlaza once the draft is final.${S.viewer ? "<br><strong>Viewer mode:</strong> nothing can be saved." : ""}</div>
     <div class="row small" style="margin:8px 0"><strong id="xStatus">${esc(page.status || "No draft decision found")}</strong>${p.next_due ? `<span class="muted">· decision due ${esc(p.next_due)}</span>` : ""}</div>
     <div id="xDrafts"></div>

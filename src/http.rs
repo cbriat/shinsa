@@ -97,7 +97,7 @@ impl Http {
         let client = Client::builder()
             .cookie_store(true)
             .user_agent(concat!(
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Docket/",
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Shinsa/",
                 env!("CARGO_PKG_VERSION")
             ))
             .timeout(Duration::from_secs(90))
@@ -272,8 +272,8 @@ impl Http {
 fn unreachable(e: reqwest::Error, label: &str) -> anyhow::Error {
     let host = e.url().and_then(|u| u.host_str()).unwrap_or("the site").to_string();
     let why = if e.is_timeout() { "it did not answer in time" } else if e.is_connect() { "no connection could be made" } else { "the connection failed" };
-    eprintln!("docket: {label}: {e:#}");
-    anyhow::anyhow!("could not reach {host}: {why} (is the internet connection down?). Try again once it is back: Docket logs in again by itself")
+    eprintln!("shinsa: {label}: {e:#}");
+    anyhow::anyhow!("could not reach {host}: {why} (is the internet connection down?). Try again once it is back: Shinsa logs in again by itself")
 }
 
 fn decode(resp: Response) -> Result<(String, &'static Encoding)> {

@@ -46,10 +46,10 @@ static LOG_ASSIGNED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(Submissio
 static ID_IN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(ID ([^)]+)\)").unwrap());
 
 /// The start of a site. Debug builds can be pointed at a local test server
-/// with DOCKET_PORTAL. Tests never use the real sites.
+/// with SHINSA_PORTAL. Tests never use the real sites.
 fn portal_of(site: &str) -> String {
     if cfg!(debug_assertions) || cfg!(test) {
-        if let Ok(p) = std::env::var("DOCKET_PORTAL") {
+        if let Ok(p) = std::env::var("SHINSA_PORTAL") {
             return p;
         }
     }
@@ -2118,7 +2118,7 @@ fn plus_list(steps: &[u32]) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Parsers (pure functions of a page, also used by `docket parse`)
+// Parsers (pure functions of a page, also used by `shinsa parse`)
 
 pub fn parse_journals(page: &Page) -> Vec<Journal> {
     let doc = page.doc();
@@ -3958,7 +3958,7 @@ pub fn probe_parallel(site: &str, login: &str, password: &str, trace: Option<Pat
     }
     a.logout();
     b.logout();
-    lines.push(if ok { "Result: reading one site with several logins at once looks possible.".into() } else { "Result: Docket should keep to one login per site.".into() });
+    lines.push(if ok { "Result: reading one site with several logins at once looks possible.".into() } else { "Result: Shinsa should keep to one login per site.".into() });
     Ok(lines)
 }
 

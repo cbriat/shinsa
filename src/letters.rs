@@ -56,7 +56,7 @@ pub const KINDS: &[(&str, &str, &str)] = &[
 ];
 
 /// One of the site's letters as a message template: its name placeholders
-/// become Docket's, and the paper's details (which the site adds below its
+/// become Shinsa's, and the paper's details (which the site adds below its
 /// letter) are added at the end.
 pub fn from_site(kind: &str, letter: &str) -> templates::Template {
     let (_, name, subject) = KINDS.iter().find(|(k, ..)| *k == kind).copied().unwrap_or(KINDS[0]);
