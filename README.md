@@ -1081,6 +1081,12 @@ Shinsa is free and open source. If it is useful to you, you can support its deve
 [Ko-fi](https://ko-fi.com/cbriat): also from **Help ▸ Support Shinsa on Ko-fi** in the Mac app, the
 icon near the clock on Windows, and Settings → General.
 
-## License
+## License and credits
 
-[MIT](LICENSE) © 2026 Corentin Briat
+<a href="https://github.com/cbriat"><img src="https://raw.githubusercontent.com/cbriat/cbriat/HEAD/logos/svg/t1e-seal-indigo.svg" width="64" height="64" align="right" alt="CB seal"></a>
+
+Shinsa is released under the [MIT License](LICENSE). Copyright (c) 2026 Corentin Briat.
+
+- The 審 in the *Seal* app icon is a glyph from [Noto Serif JP](https://github.com/google/fonts), under the SIL Open Font License 1.1.
+- Shinsa is built on open-source Rust crates (wry, tao, muda, tray-icon, reqwest, keyring and others), each under its own license.
+- Shinsa is a personal tool and is not affiliated with PaperCept, PaperPlaza or IFAC.
