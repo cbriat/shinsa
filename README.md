@@ -14,6 +14,7 @@
   <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-b7410e?style=flat-square">
   <img alt="Platforms: macOS, Windows, Linux" src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-555?style=flat-square">
   <img alt="Status: active development" src="https://img.shields.io/badge/status-active%20development-c0392b?style=flat-square">
+  <a href="https://ko-fi.com/cbriat"><img alt="Support on Ko-fi" src="https://img.shields.io/badge/support-Ko--fi-ff5e5b?style=flat-square&logo=ko-fi&logoColor=white"></a>
 </p>
 
 Shinsa is a Mac app for **associate editors and reviewers** who work on
@@ -1073,6 +1074,12 @@ them (`Shinsa.icns`, `shinsa.ico`, `menubar.rgba`, and per choice a 512 px
 PNG, a 64 px PNG and a 32×32 RGBA image); it needs rsvg-convert, iconutil and
 Python with Pillow. The seal's 審 is from Noto Serif JP Bold (SIL Open Font
 License), as outlines.
+
+## Support
+
+Shinsa is free and open source. If it is useful to you, you can support its development on
+[Ko-fi](https://ko-fi.com/cbriat): also from **Help ▸ Support Shinsa on Ko-fi** in the Mac app, the
+icon near the clock on Windows, and Settings → General.
 
 ## License
 

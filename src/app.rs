@@ -115,6 +115,8 @@ struct Menus {
     reviews: Submenu,
     invitations: Submenu,
     view: Submenu,
+    /// Made the app's Help menu once the menu bar is installed.
+    help: Submenu,
 }
 
 struct Win {
@@ -171,6 +173,9 @@ const ZOOM_OUT: &str = "zoom-out";
 const ZOOM_RESET: &str = "zoom-reset";
 const QUIT: &str = "quit";
 const SHOW_MAIN: &str = "show-main";
+/// Help menu: links opened in the default browser.
+const DONATE: &str = "donate";
+const REPO: &str = "repo";
 /// Close every window but the main one.
 const CLOSE_OTHERS: &str = "close-others";
 /// Prefix of the items handled by the main window's page ("p:action:argument").
@@ -226,6 +231,7 @@ pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
                 // icon's menu (where minimized windows are, when they go into the
                 // app's icon).
                 shell.menus.window.set_as_windows_menu_for_nsapp();
+                shell.menus.help.set_as_help_menu_for_nsapp();
                 if cfg!(debug_assertions) || std::env::var_os("SHINSA_DEBUG_WINDOWS").is_some() {
                     let has = MainThreadMarker::new().is_some_and(|m| NSApplication::sharedApplication(m).windowsMenu().is_some());
                     eprintln!("shinsa: Window menu set for macOS: {has}");
@@ -527,8 +533,13 @@ fn build_menu() -> Result<(Menu, Menus)> {
             &PredefinedMenuItem::bring_all_to_front(None),
         ],
     )?;
-    let menu = Menu::with_items(&[&app, &file, &edit, &view, &journal, &reviews, &invitations, &window])?;
-    Ok((menu, Menus { file_items, window, journal, reviews, invitations, view }))
+    let help = Submenu::with_items(
+        "Help",
+        true,
+        &[&MenuItem::with_id(REPO, "Shinsa on GitHub", true, None), &MenuItem::with_id(DONATE, "Support Shinsa on Ko-fi", true, None)],
+    )?;
+    let menu = Menu::with_items(&[&app, &file, &edit, &view, &journal, &reviews, &invitations, &window, &help])?;
+    Ok((menu, Menus { file_items, window, journal, reviews, invitations, view, help }))
 }
 
 impl Shell {
@@ -890,6 +901,8 @@ impl Shell {
         let front = self.focused.and_then(|f| self.wins.get_mut(&f));
         match id {
             SHOW_MAIN => self.show_main(target),
+            DONATE => open_external(crate::update::DONATE),
+            REPO => open_external(crate::update::REPO),
             CLOSE_OTHERS => {
                 self.close_others();
                 self.update_dock(target);

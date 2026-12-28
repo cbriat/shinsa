@@ -218,9 +218,10 @@ pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
     let status = MenuItem::with_id("status", status_line(), false, None);
     let open_item = MenuItem::with_id("open", "Open Shinsa", true, None);
     let pause = CheckMenuItem::with_id("pause", "Pause All Automation", true, creds::load_config().automation.paused, None);
+    let donate = MenuItem::with_id("donate", "Support Shinsa on Ko-fi", true, None);
     let quit = MenuItem::with_id("quit", "Quit Shinsa", true, None);
     let menu = Menu::new();
-    menu.append_items(&[&status, &PredefinedMenuItem::separator(), &open_item, &pause, &PredefinedMenuItem::separator(), &quit])?;
+    menu.append_items(&[&status, &PredefinedMenuItem::separator(), &open_item, &pause, &PredefinedMenuItem::separator(), &donate, &quit])?;
     // The icon chosen in the settings (followed on each refresh).
     let tray_icon = |name: &str| Icon::from_rgba(crate::icons::rgba32(name).to_vec(), 32, 32);
     let mut icon_name = crate::icons::name(&creds::load_config().icon);
@@ -266,6 +267,7 @@ pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
             }
             Event::UserEvent(UserEvent::Menu(e)) => match e.id().as_ref() {
                 "open" => show(&url, ui::page_seen_within(PAGE_OPEN)),
+                "donate" => open(crate::update::DONATE),
                 "pause" => {
                     let mut cfg = creds::load_config();
                     cfg.automation.paused = !cfg.automation.paused;

@@ -3141,6 +3141,8 @@ async function settingsForm(tab, msg) {
       <label class="inline"><input type="checkbox" id="sUpd" ${ck(c.check_updates)}> Look for a new release of Shinsa once a day</label>
       <button class="link small" id="sUpdNow">Check now</button> <span class="small muted" id="sUpdRes">You have Shinsa ${esc(c.version || "")}.</span>
       <div class="muted small">Asks github.com for the latest release, with nothing but Shinsa's name and version. Nothing is downloaded or installed: a line at the top links to the release page.</div>
+      <h3>Support</h3>
+      <div class="small">Shinsa is free and open source. If it is useful to you, you can support its development on <a href="https://ko-fi.com/cbriat" target="_blank" rel="noopener">Ko-fi</a>.</div>
       <h3>Table</h3>
       <div class="row"><label class="inline">Show at first <select id="sFilter" style="width:auto">${FILTERS.editor.map(([v, l]) => opt(v, c.table.filter || "open", l)).join("")}</select></label>
         <label class="inline"><input type="checkbox" id="sAll" ${ck(c.table.include_all)}> Papers with any status</label>

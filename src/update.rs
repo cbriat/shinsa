@@ -8,6 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const LATEST: &str = "https://api.github.com/repos/cbriat/shinsa/releases/latest";
+/// Shinsa's source code and releases.
+pub const REPO: &str = "https://github.com/cbriat/shinsa";
+/// Where people can support Shinsa's development with a donation.
+pub const DONATE: &str = "https://ko-fi.com/cbriat";
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
