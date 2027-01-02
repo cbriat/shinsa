@@ -1773,6 +1773,31 @@ impl Session {
         }
     }
 
+    /// Undo the cancellation of a review request, as PaperPlaza's *Cancel or
+    /// uncancel the review request* does on a canceled review (Review Details →
+    /// UnCancelReview). Only on the user's explicit action; nothing is e-mailed.
+    pub fn uncancel_review(&mut self, r: &Review) -> Result<String> {
+        let now = self.fresh_review(r)?;
+        if !now.state.to_lowercase().starts_with("cancel") {
+            bail!("not changed: the review is '{}', not canceled", now.status_raw);
+        }
+        self.cmd(&r.details_cmd)?;
+        let page = self.current()?;
+        if page.hidden("Review_ID").as_deref() != Some(r.review_id.as_str()) {
+            bail!("opened the wrong review page; nothing was changed");
+        }
+        if !page.has_command("UnCancelReview") {
+            bail!("PaperPlaza does not offer to undo this cancellation; nothing was changed");
+        }
+        self.cmd("UnCancelReview")?;
+        let after = self.fresh_review(r)?;
+        if after.state.to_lowercase().starts_with("cancel") {
+            bail!("the server did not undo the cancellation; status is still '{}'", after.status_raw)
+        } else {
+            Ok(format!("Cancellation undone. Status: {}", after.status_raw))
+        }
+    }
+
     /// Send a message to the reviewer through "Contact the reviewer".
     /// An empty `subject` keeps the site's default subject.
     pub fn contact_reviewer(

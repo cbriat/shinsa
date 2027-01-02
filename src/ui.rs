@@ -70,6 +70,8 @@ fn random_token() -> String {
 enum Act {
     Contact { cc: String, opts: ContactOptions, attachment: Option<(String, Vec<u8>)> },
     Cancel,
+    /// Undo the cancellation of canceled requests.
+    Uncancel,
     Extend { days: u32 },
     /// Several extensions in a row, up to this date.
     ExtendTo { until: chrono::NaiveDate },
@@ -2881,6 +2883,7 @@ impl App {
                 }
             }
             "cancel" => Act::Cancel,
+            "uncancel" => Act::Uncancel,
             "extend" if !rq.until.is_empty() => {
                 let until = chrono::NaiveDate::parse_from_str(&rq.until, "%Y-%m-%d").context("choose the new due date")?;
                 Act::ExtendTo { until }
@@ -2906,6 +2909,8 @@ impl App {
         for r in reviews {
             let mut skip = match act {
                 Act::Contact { .. } => None,
+                Act::Uncancel if !r.state.to_lowercase().starts_with("cancel") => Some(format!("skipped: not canceled ({})", r.status_raw)),
+                Act::Uncancel => None,
                 _ if !r.is_open() => Some(format!("skipped: {}", r.status_raw)),
                 _ => None,
             };
@@ -3006,6 +3011,7 @@ impl App {
                         s.contact_reviewer(r, &item.subject, cc, &item.message, opts, attachment.as_ref().map(|(n, b)| (n.as_str(), b.as_slice())))
                     }),
                     Act::Cancel => session.with_relogin(|s| s.cancel_review(r)),
+                    Act::Uncancel => session.with_relogin(|s| s.uncancel_review(r)),
                     Act::Extend { days } => session.with_relogin(|s| s.extend_by(r, *days)).map(|(m, d)| {
                         new_due = d;
                         m

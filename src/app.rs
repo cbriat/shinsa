@@ -37,8 +37,6 @@ enum UserEvent {
     Ipc(WindowId, String),
     Menu(MenuEvent),
     Tray(TrayIconEvent),
-    /// The double-click time after click number `n` on the menu-bar icon is over.
-    TrayMenuDue(u64),
 }
 
 /// A message from a page (see `native()` in assets/index.html).
@@ -77,6 +75,12 @@ struct MenuState {
     selected: usize,
     /// Selected reviews that were submitted (and can be read).
     done_selected: usize,
+    /// Selected requests still open (can be extended or canceled).
+    #[serde(default)]
+    open_selected: usize,
+    /// Selected requests that were canceled (the cancellation can be undone).
+    #[serde(default)]
+    canceled_selected: usize,
     overdue: usize,
     unanswered: usize,
     schedules: Vec<Choice>,
@@ -152,10 +156,6 @@ struct Shell {
     menus: Menus,
     state: MenuState,
     tray: Option<TrayIcon>,
-    /// Left clicks on the menu-bar icon: their count and the time of one
-    /// still waiting to become a single click (menu) or a double click (app).
-    tray_clicks: u64,
-    tray_pending: Option<std::time::Instant>,
     /// See Config::dock.
     dock: String,
     /// The Dock icon is shown now (None before the first decision).
@@ -215,8 +215,6 @@ pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
         menus,
         state: MenuState::default(),
         tray: None,
-        tray_clicks: 0,
-        tray_pending: None,
         dock: cfg.dock,
         regular: None,
         background,
@@ -282,28 +280,13 @@ pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
                 }
                 shell.update_dock(target);
             }
-            // A left click on the menu-bar icon shows its menu, a double click opens
-            // Shinsa: the menu waits for the double-click time (macOS sends no
-            // double-click event for these icons). A right click shows the menu at once.
-            Event::UserEvent(UserEvent::Tray(TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Down, .. })) => {
-                shell.tray_clicks += 1;
-                let wait = double_click_time();
-                if shell.tray_pending.take().is_some_and(|t| t.elapsed() <= wait) {
-                    shell.show_main(target);
-                } else {
-                    shell.tray_pending = Some(std::time::Instant::now());
-                    let (p, n) = (shell.proxy.clone(), shell.tray_clicks);
-                    std::thread::spawn(move || {
-                        std::thread::sleep(wait);
-                        let _ = p.send_event(UserEvent::TrayMenuDue(n));
-                    });
-                }
-            }
-            Event::UserEvent(UserEvent::TrayMenuDue(n)) => {
-                if n == shell.tray_clicks && shell.tray_pending.take().is_some() {
-                    if let Some(t) = &shell.tray {
-                        t.show_menu();
-                    }
+            // A left click on the menu-bar icon opens Shinsa; a right click (or a
+            // Control-click) shows its menu (tray-icon shows it by itself).
+            Event::UserEvent(UserEvent::Tray(TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. })) => {
+                let control = objc2_app_kit::NSEvent::modifierFlags_class().contains(objc2_app_kit::NSEventModifierFlags::Control);
+                match (&shell.tray, control) {
+                    (Some(t), true) => t.show_menu(),
+                    _ => shell.show_main(target),
                 }
             }
             Event::UserEvent(UserEvent::Tray(_)) => {}
@@ -315,13 +298,6 @@ pub fn run(trace: Option<PathBuf>, background: bool) -> Result<()> {
             _ => {}
         }
     });
-}
-
-/// The user's double-click time (System Settings), at most 0.4 s so that the
-/// menu of the menu-bar icon does not feel slow.
-fn double_click_time() -> std::time::Duration {
-    let s = objc2_app_kit::NSEvent::doubleClickInterval();
-    std::time::Duration::from_secs_f64(if s.is_finite() && s > 0.1 { s.min(0.4) } else { 0.3 })
 }
 
 type Items = Vec<Box<dyn IsMenuItem>>;
@@ -381,8 +357,9 @@ fn review_items(st: &MenuState) -> Items {
     }
     v.extend([
         keyed(&format!("{PAGE}message"), &format!("Message Selected Reviewers{}…", count(n)), act && n > 0, shift, Code::KeyM),
-        item(format!("{PAGE}extend"), format!("Extend Selected Deadlines{}…", count(n)), act && n > 0),
-        item(format!("{PAGE}cancel"), format!("Cancel Selected Requests{}…", count(n)), act && n > 0),
+        item(format!("{PAGE}extend"), format!("Extend Selected Deadlines{}…", count(st.open_selected)), act && st.open_selected > 0),
+        item(format!("{PAGE}cancel"), format!("Cancel Selected Requests{}…", count(st.open_selected)), act && st.open_selected > 0),
+        item(format!("{PAGE}uncancel"), format!("Undo Cancellation of Selected Requests{}…", count(st.canceled_selected)), act && st.canceled_selected > 0),
         item(format!("{PAGE}read"), format!("Read Selected Reviews{}", count(st.done_selected)), editor && st.done_selected > 0),
         item(format!("{PAGE}clear"), "Clear Selection", editor && n > 0),
         sep(),
@@ -689,7 +666,7 @@ impl Shell {
     fn make_tray(&self) -> Result<TrayIcon> {
         // A black glyph that macOS tints for the menu bar (assets/icon/menubar.swift).
         let icon = Icon::from_rgba(include_bytes!("../assets/icon/menubar.rgba").to_vec(), 44, 44)?;
-        Ok(TrayIconBuilder::new().with_icon_templated(icon).with_tooltip("Shinsa — double-click to open").with_menu(Box::new(self.tray_menu()?)).with_menu_on_left_click(false).build()?)
+        Ok(TrayIconBuilder::new().with_icon_templated(icon).with_tooltip("Shinsa — click to open, right-click for the menu").with_menu(Box::new(self.tray_menu()?)).with_menu_on_left_click(false).build()?)
     }
 
     /// The menu of the menu-bar icon: a summary and the everyday commands.

@@ -230,9 +230,11 @@ journal. *Export CSV* saves what is shown.
 Right-click a paper for: the manuscript (PDF), its details and abstract, the
 submitted reviews, *Find reviewers and invite…*, *Message the senior
 editor…*, selecting its reviews, and reminding, messaging or extending its
-open reviews. Right-click a review for: a reminder, the review and its
-attachments, its details, the reviewer's details, and message, extend or
-cancel (applied to the whole selection if the row is part of it). *Reviewer
+open reviews. Right-click a review for what fits its status: a reminder,
+extend or cancel (open requests), the review and its attachments (received
+reviews), undo the cancellation (canceled requests), PaperPlaza's own notes
+that apply, its details, the reviewer's details, and message. With several
+reviews selected, each action says how many of them it applies to. *Reviewer
 details…* (also on queued names) shows the reviewer's entry in the PIN
 database: title, name, PIN, affiliation, e-mail addresses, keywords, whether
 they are on your Reviewers list, their reviews in the table, their track
@@ -372,6 +374,10 @@ that page can be chosen.
   from the template “Review no longer needed” or another one, shown in the
   preview first. PaperPlaza's own *Send review cancellation notice* is not
   used (see *Limitations*).
+- **Undo a cancellation** (right-click a canceled request → *Undo the
+  cancellation…*): the request is made active again with PaperPlaza's own
+  *Cancel or uncancel the review request*, and Shinsa reads the status back
+  to confirm it. Nothing is e-mailed; use *Message…* afterwards if needed.
 - **Extend deadlines** by one of the site's extensions (1, 3, 7, 10, 14, 21
   or 28 days), or **until a date** you click on the calendar, which shows
   your events and the other deadlines of each day. PaperPlaza only offers
@@ -875,15 +881,13 @@ into the calendar file (see Calendar).
   app's own icon would change the signed app, and macOS would ask again for
   the Keychain.
 - **Menu-bar icon** (an ensō with a page, at the top right of the
-  screen). Click it for a summary (overdue reviews, unanswered invitations,
+  screen). **Click** it to open Shinsa's window. **Right-click** (or
+  Control-click) it for a summary (overdue reviews, unanswered invitations,
   active automatic invitations, site notes and those waiting for approval)
   and the everyday commands: Open Shinsa, Calendar…, Send Pending Site Notes…, Run
   Automatic Invitations Now…, Remind Overdue Reviewers…, Nudge Unanswered
   Invitations…, Reload, Pause All Automation, Settings…, Journal and Role,
   Quit.
-  **Double-click** the icon to open Shinsa's window. A single click shows the
-  menu after a short pause (the time a double click takes, at most 0.4 s); a
-  right click shows it at once.
 - **Closing the main window does not quit**: Shinsa keeps running from the
   menu-bar icon, and automatic invitations keep being checked. Quit with ⌘Q
   or from the icon's menu.

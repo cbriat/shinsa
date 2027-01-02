@@ -313,6 +313,20 @@ fn replay() {
     let err = s.cancel_review(&canceled).unwrap_err().to_string();
     assert!(err.contains("Canceled on"), "{err}");
 
+    // Undoing a cancellation: refused for an open review, without any click.
+    let err = s.uncancel_review(&open).unwrap_err().to_string();
+    assert!(err.contains("not canceled"), "{err}");
+    assert!(!seen.lock().unwrap().iter().any(|x| String::from_utf8_lossy(&x.body).contains("Command=UnCancelReview")));
+    // For the canceled one, UnCancelReview is posted from its Review Details page;
+    // the replay does not change the status, so Shinsa reports it is still canceled.
+    let err = s.uncancel_review(&canceled).unwrap_err().to_string();
+    assert!(err.contains("did not undo"), "{err}");
+    {
+        let log = seen.lock().unwrap();
+        let post = log.iter().rev().find(|x| String::from_utf8_lossy(&x.body).contains("Command=UnCancelReview")).expect("UnCancelReview was not posted");
+        assert!(String::from_utf8_lossy(&post.body).contains(&format!("Review_ID={}", canceled.review_id)), "posted for the wrong review");
+    }
+
     // Deadline extension uses the site's AJAX call (the replay answers with a fixed date).
     let out = s.extend_deadline(&open, 7).unwrap();
     assert_eq!(out, "New due date: October 13, 2026");
@@ -370,6 +384,8 @@ fn viewer_mode() {
     assert!(blocked(s.extend_deadline(&open, 7).unwrap_err()));
     assert!(blocked(s.contact_reviewer(&canceled, "s", "", "m", &ContactOptions::default(), None).unwrap_err()));
     assert!(blocked(s.request_reviews(&paper, &["1".into()], &Default::default()).unwrap_err()));
+    // Viewer mode: undoing a cancellation is refused at the click.
+    assert!(blocked(s.uncancel_review(&canceled).unwrap_err()));
     // cancel_review reads first (allowed), then the CancelReview click is refused.
     let err = s.cancel_review(&open).unwrap_err();
     assert!(format!("{err:#}").contains("wrong review") || blocked(err), "the replay serves the wrong details page, or viewer mode stops it");

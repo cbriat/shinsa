@@ -378,14 +378,18 @@ function setBusy(on, msg) {
   const d = $("busy");
   if (on) {
     $("busyMsg").textContent = msg;
-    if (busyCount++) return;
+    busyCount++;
+    // Shown again even if a task still runs behind a stored list (busyAside):
+    // a new step, such as opening another role, must not look like nothing happens.
+    if (d.open) return;
     const t0 = Date.now();
     $("busyTime").textContent = "0 s";
     $("busyNoClose").classList.add("hidden");
+    clearInterval(busyTimer);
     busyTimer = setInterval(() => { $("busyTime").textContent = `${Math.round((Date.now() - t0) / 1000)} s`; }, 1000);
     d.showModal();
     if (NATIVE) native({ cmd: "busy", data: true });
-  } else if (!--busyCount) {
+  } else if (busyCount > 0 && !--busyCount) {
     clearInterval(busyTimer);
     d.close();
     if (NATIVE) native({ cmd: "busy", data: false });
@@ -1677,28 +1681,47 @@ function paperMenu(e, pid) {
 // The reminder template that fits these reviews.
 const reminderFor = (rs) => rs.some((r) => r.overdue) ? "Reminder: review overdue" : rs.every((r) => /^confirmed/i.test(r.state)) ? "Reminder: review due soon" : "Invitation not answered";
 const isDone = (r) => /^(received|submitted)/i.test(r.state);
+const isCanceled = (r) => /^cancel/i.test(r.state);
+// Only the actions that apply to the reviews right-clicked (with several, to
+// at least one of them: the count says how many): nothing to cancel on a
+// received review, nothing to extend on a declined one…
 function reviewMenu(e, rid) {
   if (!selected.has(rid)) { selected.clear(); selected.add(rid); render(); }
-  const n = selected.size, many = n > 1 ? ` (${n} selected)` : "";
+  const rs = selectedList(), n = rs.length, many = n > 1 ? ` (${n} selected)` : "";
   const r = reviews.find((x) => x.review_id === rid);
   const mk = markOfRow(r);
-  openMenu(e, [
+  const of = (f) => rs.filter(f);
+  const part = (k) => (n > 1 ? (k === n ? ` (${n} selected)` : ` (${k} of ${n})`) : "");
+  const open = of(isOpen), done = of(isDone), canceled = of(isCanceled);
+  // An action on some of them: those become the selection, as the window shows.
+  const pick = (xs) => { if (xs.length !== n) { selected.clear(); for (const x of xs) selected.add(x.review_id); render(); } };
+  const items = [
     ...memoItems(r),
     ...markItems(mk), ...(mk && !memoOf(r) ? ["-"] : []),
-    { label: `Send a reminder${many}…`, disabled: viewerNote() || (r && isOpen(r) ? "" : "Only for open reviews"), run: () => messageWindow(reminderFor([r])) },
-    { label: "Read the review and its attachments", disabled: r && isDone(r) ? "" : "Not submitted yet", run: () => reviewsWindow([rid]) },
-    { label: `Past reviews by this reviewer${r && r.pin ? ` (${pastReviews(r).length}${$("includeAll").checked ? "" : " in open papers; tick “Papers with any status” for all"})` : ""}`, disabled: !r || !r.pin ? "No PIN shown" : pastReviews(r).length ? "" : "None in the list", run: () => reviewsWindow(pastReviews(r).map((x) => x.review_id)) },
-    { label: "Review details", run: () => reviewDetails(rid) },
-    { label: "Reviewer details…", disabled: r && r.pin ? "" : "No PIN shown", run: () => reviewerDetails(r.pin, r.reviewer) },
-    memoAction(r),
-    markAction(S.site, r && r.pin, r && r.reviewer, ""),
-    "-",
-    ...siteMenuItems(),
-    "-",
-    { label: `Message${many}…`, disabled: viewerNote(), run: () => messageWindow() },
-    { label: `Extend deadline${many}…`, disabled: viewerNote(), run: extendForm },
-    { label: `Cancel request${many}…`, danger: true, disabled: viewerNote(), run: cancelForm },
-  ]);
+  ];
+  if (open.length) items.push({ label: `Send a reminder${part(open.length)}…`, disabled: viewerNote(), run: () => { pick(open); messageWindow(reminderFor(open)); } });
+  if (done.length) items.push({ label: n > 1 ? `Read the reviews and their attachments${part(done.length)}` : "Read the review and its attachments", run: () => reviewsWindow(done.map((x) => x.review_id)) });
+  if (r && r.pin) items.push({ label: `Past reviews by this reviewer (${pastReviews(r).length}${$("includeAll").checked ? "" : " in open papers; tick “Papers with any status” for all"})`, disabled: pastReviews(r).length ? "" : "None in the list", run: () => reviewsWindow(pastReviews(r).map((x) => x.review_id)) });
+  items.push({ label: "Review details", run: () => reviewDetails(rid) });
+  if (r && r.pin) items.push({ label: "Reviewer details…", run: () => reviewerDetails(r.pin, r.reviewer) });
+  items.push(memoAction(r), markAction(S.site, r && r.pin, r && r.reviewer, ""));
+  const site = siteMenuItems();
+  if (site.length) items.push("-", ...site);
+  items.push("-", { label: `Message${many}…`, disabled: viewerNote(), run: () => messageWindow() });
+  if (open.length) {
+    items.push({ label: `Extend deadline${part(open.length)}…`, disabled: viewerNote(), run: () => { pick(open); extendForm(); } });
+    items.push({ label: `Cancel request${part(open.length)}…`, danger: true, disabled: viewerNote(), run: () => { pick(open); cancelForm(); } });
+  }
+  if (canceled.length) items.push({ label: `Undo the cancellation${part(canceled.length)}…`, disabled: viewerNote(), run: () => { pick(canceled); uncancelForm(); } });
+  openMenu(e, items);
+}
+// Canceled requests made active again on PaperPlaza, as with its "Cancel or
+// uncancel the review request" on a canceled review. Nothing is e-mailed.
+function uncancelForm() {
+  const n = selected.size;
+  preview({ action: "uncancel" }, (k) => `Undo ${k} cancellation${k === 1 ? "" : "s"}`, "primary", null,
+    `<div class="note small">Each request is made active again on PaperPlaza, as with <em>Cancel or uncancel the review request</em> on a canceled review, and Shinsa then checks that the status changed.
+      Nothing is e-mailed to the reviewer${n === 1 ? "" : "s"}: use <em>Message…</em> afterwards if ${n === 1 ? "they need" : "they need"} to know. Reviews that are not canceled are skipped.</div>`);
 }
 function assignmentMenu(e, id) {
   const a = aFind(id);
@@ -1759,12 +1782,13 @@ function siteMenuItems() {
   const no = (k, why) => viewerNote() || (k ? "" : why);
   const confirmed = of((r) => /^confirm/i.test(r.state)), done = of(isDone);
   const unanswered = of((r) => !/^(confirm|receiv|submit|cancel|declin)/i.test(r.state));
+  // Only the notes that apply to at least one of the reviews.
   return [
-    { label: `PaperPlaza reminder${many(confirmed)}…`, disabled: no(confirmed, "Only for accepted reviews not yet submitted"), run: () => siteWindow("remind", ids) },
-    { label: `PaperPlaza confirmation request${many(unanswered)}…`, disabled: no(unanswered, "Only for invitations not answered"), run: () => siteWindow("confirm", ids) },
-    { label: `PaperPlaza thanks for agreeing${many(confirmed)}…`, disabled: no(confirmed, "Only for accepted reviews not yet submitted"), run: () => siteWindow("accept", ids) },
-    { label: `PaperPlaza thanks for the review${many(done)}…`, disabled: no(done, "Only for submitted reviews"), run: () => siteWindow("review", ids) },
-  ];
+    confirmed && { label: `PaperPlaza reminder${many(confirmed)}…`, disabled: no(confirmed, ""), run: () => siteWindow("remind", ids) },
+    unanswered && { label: `PaperPlaza confirmation request${many(unanswered)}…`, disabled: no(unanswered, ""), run: () => siteWindow("confirm", ids) },
+    confirmed && { label: `PaperPlaza thanks for agreeing${many(confirmed)}…`, disabled: no(confirmed, ""), run: () => siteWindow("accept", ids) },
+    done && { label: `PaperPlaza thanks for the review${many(done)}…`, disabled: no(done, ""), run: () => siteWindow("review", ids) },
+  ].filter(Boolean);
 }
 function siteWindow(kind, ids) {
   if (!SITE_KINDS[kind]) return;
@@ -2997,6 +3021,8 @@ function syncMenus() {
     include_all: { id: "include-all", label: $("includeAllLabel").textContent, on: $("includeAll").checked },
     selected: editor ? selected.size : 0,
     done_selected: editor ? selectedList().filter(isDone).length : 0,
+    open_selected: editor ? selectedList().filter(isOpen).length : 0,
+    canceled_selected: editor ? selectedList().filter(isCanceled).length : 0,
     overdue: editor ? overdueOnes().length : 0,
     unanswered: editor ? unansweredOnes().length : 0,
     schedules: schedules.map((s) => ({ id: String(s.id), label: `${s.paper_number} — ${s.state}, ${s.counts.accepted} of ${s.needed} accepted`, on: false })),
@@ -3012,6 +3038,8 @@ function syncMenus() {
   if (text !== lastMenus) { lastMenus = text; native({ cmd: "menus", data }); }
 }
 
+// Keep only the selected reviews an action applies to (the window then shows those).
+function onlySelected(f) { const keep = selectedList().filter(f); if (keep.length && keep.length !== selected.size) selectOnly(keep); }
 function selectOnly(rs) { selected.clear(); for (const r of rs) selected.add(r.review_id); if ($("fState").value !== "all" && rs.some((r) => !matchesState(r))) $("fState").value = "all"; render(); }
 // Select `rs` and open the message window with `template`, after checking there is someone to write to.
 function writeTo(rs, template, what) {
@@ -3486,8 +3514,9 @@ function menuCommand(action, arg) {
     calendar: () => calendarWindow(),
     timeline: () => (mode === "editor" && papers.length ? timelineWindow() : say("Open the Associate Editor role of a journal and load its list first.")),
     message: () => editorOnly() || messageWindow(),
-    extend: () => editorOnly() || extendForm(),
-    cancel: () => editorOnly() || cancelForm(),
+    extend: () => editorOnly() || (onlySelected(isOpen), extendForm()),
+    cancel: () => editorOnly() || (onlySelected(isOpen), cancelForm()),
+    uncancel: () => editorOnly() || (onlySelected(isCanceled), uncancelForm()),
     read: () => editorOnly() || reviewsWindow(selectedList().filter(isDone).sort((a, b) => roundOrder(a) - roundOrder(b)).map((r) => r.review_id)),
     clear: () => { selected.clear(); render(); },
     "select-overdue": () => editorOnly() || selectOnly(overdueOnes()),
