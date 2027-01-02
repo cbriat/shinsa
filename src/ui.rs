@@ -1225,7 +1225,7 @@ impl App {
             "open_at_login": creds::open_at_login(), "can_open_at_login": cfg!(windows) || exe.to_string_lossy().contains(".app/Contents/MacOS/"),
             "folder": creds::config_dir(), "notes": self.notes_state(&Notes::load()),
             "keep_site_copy": cfg.keeps_site_copy(), "site_copy_bytes": self.cache.size(),
-            "check_updates": cfg.checks_updates(), "version": env!("CARGO_PKG_VERSION"),
+            "check_updates": cfg.checks_updates(), "version": env!("CARGO_PKG_VERSION"), "hover": cfg.hover_items(),
             "keep_texts": cfg.keep_texts, "texts_bytes": crate::texts::size(),
         })
     }
@@ -2154,6 +2154,47 @@ impl App {
                 let track = crate::history::History::load().record_with(&site, &pin, &crate::marks::Marks::load());
                 Ok(json!({"person": person, "track": track}))
             }
+            // What the hover cards show beyond the list itself, only from this
+            // computer (nothing is asked of the site): for reviewers (PINs) their
+            // track record and load with you, for reviews the dates seen, for
+            // papers the keywords and abstract once read.
+            "hover" => {
+                let site = self.session.as_ref().map(|s| s.site().to_string()).unwrap_or_default();
+                let journal = self.session.as_ref().and_then(|s| s.journal.as_ref()).map(|j| if j.name.trim().is_empty() { j.code.clone() } else { j.name.trim().to_string() }).unwrap_or_default();
+                let list = |k: &str| input.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(|p| p.as_str().map(String::from)).collect::<Vec<_>>()).unwrap_or_default();
+                let (h, marks) = (crate::history::History::load(), crate::marks::Marks::load());
+                let today = chrono::Local::now().date_naive();
+                let mut people = serde_json::Map::new();
+                for pin in list("pins").iter().filter(|p| !p.is_empty()).take(200) {
+                    let rec = h.record_with(&site, pin, &marks);
+                    let load = h.busy(&marks.person(&site, pin, ""), today);
+                    people.insert(pin.clone(), json!({"requests": rec.requests, "summary": rec.summary, "grade": rec.grade,
+                        "avg_days_to_review": rec.avg_days_to_review, "open": load.open, "last_requested": load.last_requested}));
+                }
+                let mut dates = serde_json::Map::new();
+                for id in list("review_ids").iter().take(200) {
+                    let seen = h.reviews.get(&crate::history::key(&site, &journal, id));
+                    let d = self.dates.get(id);
+                    if seen.is_none() && d.is_none() {
+                        continue;
+                    }
+                    dates.insert(id.clone(), json!({
+                        "requested": d.and_then(|d| d.requested).or(seen.and_then(|s| s.requested)),
+                        "accepted": d.and_then(|d| d.confirmed).or(seen.and_then(|s| s.confirmed)),
+                        "answered": seen.and_then(|s| s.answered), "answer": seen.map(|s| s.answer.clone()).unwrap_or_default(),
+                        "last_reminder": d.and_then(|d| d.last_reminder),
+                    }));
+                }
+                let mut abstracts = serde_json::Map::new();
+                for id in list("paper_ids").iter().take(200) {
+                    let got = self.cands.get(id).filter(|(i, _)| !i.abstract_text.is_empty()).map(|(i, _)| (i.abstract_text.clone(), i.keywords.clone()))
+                        .or_else(|| self.cache.abstract_of(&self.paper_key(id)).map(|a| (a.text.clone(), a.keywords.clone())));
+                    if let Some((text, keywords)) = got {
+                        abstracts.insert(id.clone(), json!({"abstract": text, "keywords": keywords}));
+                    }
+                }
+                Ok(json!({"people": people, "dates": dates, "papers": abstracts}))
+            }
             // What Shinsa has seen of a reviewer's requests (history.rs).
             "track" => {
                 let site = self.session.as_ref().map(|s| s.site().to_string()).unwrap_or_default();
@@ -2376,6 +2417,13 @@ impl App {
                 }
                 if let Some(v) = get("check_updates") {
                     cfg.check_updates = Some(serde_json::from_value(v)?);
+                }
+                if let Some(v) = get("hover") {
+                    let items: Vec<String> = serde_json::from_value(v)?;
+                    if let Some(bad) = items.iter().find(|k| !creds::HOVER_ITEMS.iter().any(|(h, _, _)| h == k)) {
+                        bail!("unknown hover item {bad}");
+                    }
+                    cfg.hover = Some(items);
                 }
                 if let Some(v) = get("keep_site_copy") {
                     let on: bool = serde_json::from_value(v)?;
@@ -2839,7 +2887,7 @@ impl App {
         let site = self.session.as_ref().map(|s| s.site().to_string()).or(cfg.site.clone()).unwrap_or_else(|| SITES[0].0.to_string());
         let mine = sites.iter().find(|x| x["host"] == site.as_str()).cloned().unwrap_or(json!({}));
         let (saved_id, has_saved_password) = (mine["login_id"].as_str().unwrap_or("").to_string(), mine["has_saved_password"].as_bool().unwrap_or(false));
-        let prefs = json!({"invite_defaults": cfg.invite_defaults, "message_defaults": cfg.message_defaults, "table": cfg.table});
+        let prefs = json!({"invite_defaults": cfg.invite_defaults, "message_defaults": cfg.message_defaults, "table": cfg.table, "hover": cfg.hover_items()});
         let place = cfg.place_for(&site);
         match &self.session {
             None => json!({"logged_in": false, "site": site, "sites": sites, "login_id": saved_id, "has_saved_password": has_saved_password,

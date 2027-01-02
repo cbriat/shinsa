@@ -75,7 +75,27 @@ pub struct Config {
     pub check_updates: Option<bool>,    /// Keep the reviews and archive items read, to search them (texts.rs).
     #[serde(default)]
     pub keep_texts: bool,
+    /// What the cards shown on hovering a reviewer or a paper list (keys of
+    /// HOVER_ITEMS); None: those shown at first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hover: Option<Vec<String>>,
 }
+
+/// What a hover card can show: key, for "reviewer" or "paper", shown at first.
+pub const HOVER_ITEMS: &[(&str, &str, bool)] = &[
+    ("memo", "reviewer", true),
+    ("marks", "reviewer", true),
+    ("track", "reviewer", true),
+    ("load", "reviewer", false),
+    ("dates", "reviewer", false),
+    ("authors", "paper", true),
+    ("tally", "paper", true),
+    ("due", "paper", true),
+    ("memos", "paper", true),
+    ("tags", "paper", false),
+    ("keywords", "paper", false),
+    ("abstract", "paper", false),
+];
 
 /// A site's journal code and role label, as last opened there.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -217,6 +237,14 @@ impl Config {
     /// Whether to keep a copy of the sites' lists (on unless turned off).
     pub fn keeps_site_copy(&self) -> bool {
         self.keep_site_copy.unwrap_or(true)
+    }
+
+    /// The hover card items turned on (Settings → General → On hover).
+    pub fn hover_items(&self) -> Vec<String> {
+        match &self.hover {
+            Some(v) => v.iter().filter(|k| HOVER_ITEMS.iter().any(|(h, _, _)| h == k)).cloned().collect(),
+            None => HOVER_ITEMS.iter().filter(|(_, _, on)| *on).map(|(k, _, _)| k.to_string()).collect(),
+        }
     }
 
     pub fn checks_updates(&self) -> bool {

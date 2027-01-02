@@ -229,6 +229,12 @@ code { background: var(--chip); padding: 0 4px; border-radius: 4px; }
 #menu button:hover:not(:disabled) { background: var(--sel); }
 #menu button.dangerText { color: var(--danger); }
 #menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+#hovercard { position: fixed; z-index: 29; max-width: 380px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 8px 30px rgba(0,0,0,.18); padding: 8px 10px; font-size: 12.5px; line-height: 1.4; pointer-events: none; }
+#hovercard .hk { color: var(--muted); }
+#hovercard .hrow + .hrow { margin-top: 4px; }
+#hovercard .habs { max-height: 9em; overflow: hidden; }
+.hov { cursor: default; }
 #menu .mmemo { color: var(--muted); font-size: 12.5px; padding: 6px 10px 4px; max-width: 340px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .memo { color: var(--muted); cursor: help; }
 /* Reviewer marks (your tags on reviewers). */
@@ -333,6 +339,7 @@ body.sub #aQueue, body.sub #aCands { max-height: calc(100vh - 430px); min-height
 <dialog id="dlg"><div class="dlg-head" id="dlgHead"></div><div class="dlg-body" id="dlgBody"></div><div class="dlg-foot" id="dlgFoot"></div></dialog>
 <dialog id="mkDlg"><div class="dlg-head" id="mkHead"></div><div class="dlg-body" id="mkBody"></div><div class="dlg-foot" id="mkFoot"></div></dialog>
 <div id="menu" class="hidden"></div>
+<div id="hovercard" class="hidden"></div>
 <dialog id="busy"><div class="spin"></div><div><div id="busyMsg">Working…</div>
   <div class="small muted" style="margin-top:6px">Still working: <span id="busyTime">0 s</span>. Please wait; the window cannot be closed until this is finished.</div>
   <div class="small err hidden" id="busyNoClose" style="margin:6px 0 0">Wait until this is finished before closing the window.</div></div></dialog>
@@ -409,7 +416,7 @@ window.addEventListener("beforeunload", (e) => { if (busyCount || (window.unsave
 
 // Requests the page makes by itself (no message): Shinsa answers one at a time,
 // so one that waits means Shinsa is busy, perhaps with its own background work.
-const QUIET = new Set(["ping", "page_seen", "automation_status", "progress", "timeline_log"]);
+const QUIET = new Set(["ping", "page_seen", "automation_status", "progress", "timeline_log", "hover"]);
 // The list shown is the copy kept on this computer (Settings → Accounts & data):
 // when it was read, and whether reading it again failed.
 let storedAt = "", storedFailed = false;
@@ -873,6 +880,7 @@ async function load(fromCache, refresh) {
 
 // A list as Shinsa gives it (read now, or the stored copy).
 function applyListing(j) {
+  hoverForget();
   setMode(j.mode);
   papers = j.papers || []; reviews = j.reviews || []; assignments = j.assignments || [];
   folded = new Set(j.folded || []);
@@ -1015,7 +1023,7 @@ function queuedRow(x) {
     : `<span class="badge s-queued">Queued (${ordinal(x.pos)})</span>${x.sched.state === "paused" ? ` <span class="muted small">automatic invitations paused</span>` : ""}`;
   return `<tr class="review queued ${qSelected.has(k) ? "selected" : ""}" data-queued="${esc(k)}">
     <td></td><td><input type="checkbox" data-qsel="${esc(k)}" ${qSelected.has(k) ? "checked" : ""}></td>
-    <td>${esc(x.reviewer)} <span class="muted small">(${esc(x.pin)})</span>${memoMark(x)}${markChips(markOfRow(x))}</td>
+    <td><span class="hov" data-hq="${esc(k)}">${esc(x.reviewer)} <span class="muted small">(${esc(x.pin)})</span></span>${memoMark(x)}${markChips(markOfRow(x))}</td>
     <td class="muted">—</td><td>${status}</td><td></td><td></td></tr>`;
 }
 
@@ -1041,7 +1049,7 @@ function render() {
     const tally = tallyOf(reviews.filter((r) => r.paper_id === p.id));
     h += `<tr class="paper" data-pid="${esc(p.id)}"><td><button class="tog" data-fold="${esc(p.id)}" title="${shut ? "Show" : "Hide"} the reviews">${shut ? "+" : "−"}</button></td>
       <td><input type="checkbox" data-paper="${esc(p.id)}" ${allSel ? "checked" : ""} ${rs.length || qs.length ? "" : "disabled"}></td>
-      <td colspan="5">${esc(p.number)} — ${esc(p.title)}${tagChips(p)}${schedChip(p.id)}
+      <td colspan="5"><span class="hov" data-hpaper="${esc(p.id)}">${esc(p.number)} — ${esc(p.title)}</span>${tagChips(p)}${schedChip(p.id)}
       ${shut ? `<span class="meta small"> · ${rs.length} review${rs.length === 1 ? "" : "s"} shown${tally ? ` (${esc(tally)})` : ""}${qs.length ? ` · ${qs.length} queued` : ""}</span>` : ""}<div class="meta small">${esc(p.kind)} · ${esc(p.status)} · decision due ${esc(p.next_due)} · editor ${esc(p.editor)}
       ${decisionReady(p) ? `· <span class="badge s-ready">Ready for a decision</span> <button class="link small" data-decide="${esc(p.id)}">Prepare the decision…</button>` : ""}
       · <button class="link small" data-auto="${esc(p.id)}">${earlierToAsk(p) ? `Re-invite earlier reviewers or find others…` : "Find reviewers and invite…"}</button>
@@ -1087,7 +1095,7 @@ function render() {
         const old = !isCurrentRound(r, p);
         h += `<tr class="review ${selected.has(r.review_id) ? "selected" : ""} ${old ? "old" : ""}" data-id="${esc(r.review_id)}">
           <td></td><td><input type="checkbox" data-review="${esc(r.review_id)}" ${selected.has(r.review_id) ? "checked" : ""}></td>
-          <td>${esc(r.reviewer)} <span class="muted small">(${esc(r.pin)})</span>${memoMark(r)}${markChips(markOfRow(r))}</td>
+          <td><span class="hov" data-hrev="${esc(r.review_id)}">${esc(r.reviewer)} <span class="muted small">(${esc(r.pin)})</span></span>${memoMark(r)}${markChips(markOfRow(r))}</td>
           <td class="muted">${esc(r.review_id)}</td>
           <td><span class="badge s-${esc(st)}">${esc(r.state)}</span> <span class="muted small nowrap">${fmt(r.state_date)}${sentNote(r)}${r.thanked ? " · thanked" : ""}${unansweredNote(r, p)}</span></td>
           <td class="nowrap ${r.overdue ? "overdue" : ""}">${fmt(r.due)}</td>
@@ -2206,6 +2214,115 @@ const memoMark = (r) => { const m = memoOf(r); return m ? ` <span class="memo" t
 // The memo shown in gray at the top of a review's right-click menu.
 const memoItems = (r) => { const m = memoOf(r); return m ? [{ memo: m.text }, "-"] : []; };
 const memoAction = (r) => ({ label: memoOf(r) ? "Edit the memo…" : "Add a memo…", disabled: r && r.pin ? "" : "No PIN shown", run: () => memoForm(r) });
+// ------------------------------------------- hover cards (Settings → General → On hover)
+// Settings → General → On hover: key, for whom, label (see creds::HOVER_ITEMS).
+const HOVER_LABELS = [
+  ["memo", "reviewer", "Your memo on this review"], ["marks", "reviewer", "Your marks (tags and note)"],
+  ["track", "reviewer", "Track record: reviews done, time to review, grade"], ["load", "reviewer", "Open reviews with you now, and when you last asked them"],
+  ["dates", "reviewer", "This review's dates: requested, accepted, reminders"],
+  ["authors", "paper", "Authors"], ["tally", "paper", "Reviews: received, accepted, waiting, declined"], ["due", "paper", "Decision due, and whether it is ready"],
+  ["memos", "paper", "Your memos on its reviews"], ["tags", "paper", "Tags and automatic invitations"], ["keywords", "paper", "Keywords (once read)"],
+  ["abstract", "paper", "Abstract (once read)"],
+];
+// What hovering a reviewer's name or a paper's title shows, from what is on
+// this computer only: the list, your memos and marks, and what Shinsa has seen
+// of the reviewers (asked of Shinsa, never of the site).
+const hoverOn = (k) => (prefs().hover || ["memo", "marks", "track", "authors", "tally", "due", "memos"]).includes(k);
+let hoverInfo = { people: {}, dates: {}, papers: {} }, hoverAsked = new Set(), hoverTimer = null, hoverEl = null;
+// Forgotten when the list is read again (track records may have changed).
+function hoverForget() { hoverInfo = { people: {}, dates: {}, papers: {} }; hoverAsked = new Set(); }
+async function hoverFetch(pins, rids, pids) {
+  const key = JSON.stringify([pins, rids, pids]);
+  if (hoverAsked.has(key)) return;
+  hoverAsked.add(key);
+  try {
+    const j = await api("hover", { pins, review_ids: rids, paper_ids: pids });
+    Object.assign(hoverInfo.people, j.people); Object.assign(hoverInfo.dates, j.dates); Object.assign(hoverInfo.papers, j.papers);
+  } catch { /* the card shows what the page has */ }
+}
+const hRow = (label, html) => html ? `<div class="hrow"><span class="hk">${esc(label)}:</span> ${html}</div>` : "";
+function reviewerCard(r, pin, name) {
+  const h = [];
+  if (hoverOn("memo") && r) { const m = memoOf(r); if (m) h.push(hRow("Your memo", `${esc(m.text)} <span class="hk">(${esc(m.date)})</span>`)); }
+  if (hoverOn("marks")) {
+    const x = r ? markOfRow(r) : markOf(S.site, pin);
+    if (x) h.push(hRow("Your mark", `${esc((x.m.tags || []).join(", ") || "note")}${x.m.note ? ` · ${esc(x.m.note)}` : ""}`));
+  }
+  const p = hoverInfo.people[pin];
+  if (hoverOn("track") && p) {
+    const turn = p.avg_days_to_review != null ? ` · ${Math.round(p.avg_days_to_review)} days to review on average` : "";
+    h.push(hRow("Track record", p.requests ? `${esc(p.summary)}${turn}${p.grade ? ` · grade ${esc(p.grade)}` : ""}` : "nothing seen yet"));
+  }
+  if (hoverOn("load") && p) h.push(hRow("With you now", `${p.open} open review${p.open === 1 ? "" : "s"}${p.last_requested ? ` · last asked ${esc(fmt(p.last_requested))}` : ""}`));
+  if (hoverOn("dates") && r && r.review_id) {
+    const d = hoverInfo.dates[r.review_id] || {};
+    const parts = [d.requested && `requested ${fmt(d.requested)}`, d.accepted && `accepted ${fmt(d.accepted)}`,
+      !d.accepted && d.answered && `${d.answer || "answered"} ${fmt(d.answered)}`, r.due && `due ${fmt(r.due)}`,
+      r.reminders ? `${r.reminders} reminder${r.reminders === 1 ? "" : "s"}${d.last_reminder ? `, last ${fmt(d.last_reminder)}` : ""}` : ""].filter(Boolean);
+    if (parts.length) h.push(hRow("This review", esc(parts.join(" · "))));
+  }
+  return h.length ? `<div><strong>${esc(name || (r && r.reviewer) || "")}</strong>${pin ? ` <span class="hk">(${esc(pin)})</span>` : ""}</div>${h.join("")}` : "";
+}
+function paperCard(p) {
+  const h = [];
+  const rs = reviews.filter((r) => r.paper_id === p.id && isCurrent(r));
+  if (hoverOn("authors") && p.authors) h.push(hRow("Authors", esc(p.authors)));
+  if (hoverOn("tally") && rs.length) {
+    const n = (f) => rs.filter(f).length;
+    const t = [[n(isDone), "received"], [n((r) => /^confirm/i.test(r.state)), "accepted"], [n((r) => isOpen(r) && !/^confirm/i.test(r.state)), "waiting for an answer"],
+      [n((r) => /^declin/i.test(r.state)), "declined"]].filter(([k]) => k).map(([k, w]) => `${k} ${w}`);
+    h.push(hRow("Reviews", esc(t.join(" · ") || "none active")));
+  }
+  if (hoverOn("due")) h.push(hRow("Decision due", `${esc(p.next_due || "not shown")}${decisionReady(p) ? ` · <strong>ready for a decision</strong>` : ""}`));
+  if (hoverOn("memos")) {
+    const ms = reviews.filter((r) => r.paper_id === p.id && memoOf(r)).map((r) => `${esc(r.reviewer)}: ${esc(memoOf(r).text)}`);
+    if (ms.length) h.push(hRow("Your memos", ms.join("<br>")));
+  }
+  if (hoverOn("tags")) {
+    const sc = schedFor(p.id);
+    const t = [(p.tags || []).map((x) => x.name || x.label || x).join(", "), sc ? `automatic invitations ${sc.state}, ${sc.counts.accepted} of ${sc.needed} accepted` : ""].filter(Boolean);
+    if (t.length) h.push(hRow("Tags and invitations", esc(t.join(" · "))));
+  }
+  const a = hoverInfo.papers[p.id];
+  if (hoverOn("keywords") && a && a.keywords && a.keywords.length) h.push(hRow("Keywords", esc(a.keywords.join(", "))));
+  if (hoverOn("abstract") && a && a.abstract) h.push(`<div class="hrow habs"><span class="hk">Abstract:</span> ${esc(a.abstract)}</div>`);
+  return h.length ? `<div><strong>${esc(p.number)}</strong> — ${esc(p.title)}</div>${h.join("")}` : "";
+}
+function hoverShow(el, ev) {
+  const card = $("hovercard");
+  let html = "";
+  if (el.dataset.hrev) { const r = reviews.find((x) => x.review_id === el.dataset.hrev); if (r) html = reviewerCard(r, r.pin, r.reviewer); }
+  else if (el.dataset.hq) { const x = allQueued().find((y) => qKey(y) === el.dataset.hq); if (x) html = reviewerCard(x, x.pin, x.reviewer); }
+  else if (el.dataset.hpin) html = reviewerCard(null, el.dataset.hpin, el.dataset.hname || "");
+  else if (el.dataset.hpaper) { const p = papers.find((x) => x.id === el.dataset.hpaper); if (p) html = paperCard(p); }
+  if (!html) return;
+  card.innerHTML = html;
+  card.classList.remove("hidden");
+  const x = Math.min(ev.clientX + 14, innerWidth - card.offsetWidth - 8), y = ev.clientY + 18 + card.offsetHeight > innerHeight ? ev.clientY - card.offsetHeight - 10 : ev.clientY + 18;
+  card.style.left = Math.max(4, x) + "px"; card.style.top = Math.max(4, y) + "px";
+}
+function hoverHide() { clearTimeout(hoverTimer); hoverEl = null; $("hovercard").classList.add("hidden"); }
+document.addEventListener("mouseover", (ev) => {
+  const el = ev.target.closest && ev.target.closest("[data-hrev], [data-hq], [data-hpin], [data-hpaper]");
+  if (el === hoverEl) return;
+  hoverHide();
+  if (!el || !(prefs().hover || [1]).length || !menu.classList.contains("hidden")) return;
+  hoverEl = el;
+  hoverTimer = setTimeout(async () => {
+    const r = el.dataset.hrev && reviews.find((x) => x.review_id === el.dataset.hrev);
+    const q = el.dataset.hq && allQueued().find((y) => qKey(y) === el.dataset.hq);
+    const pin = el.dataset.hpin || (r && r.pin) || (q && q.pin) || "";
+    const pid = el.dataset.hpaper || "";
+    const need = (pin && !hoverInfo.people[pin] && (hoverOn("track") || hoverOn("load"))) || (r && !hoverInfo.dates[r.review_id] && hoverOn("dates"))
+      || (pid && !hoverInfo.papers[pid] && (hoverOn("keywords") || hoverOn("abstract")));
+    if (need) await hoverFetch(pin ? [pin] : [], r ? [r.review_id] : [], pid ? [pid] : []);
+    if (hoverEl === el) hoverShow(el, ev);
+  }, 450);
+});
+document.addEventListener("mousemove", (ev) => { if (hoverEl && !$("hovercard").classList.contains("hidden")) hoverShow(hoverEl, ev); }, { passive: true });
+document.addEventListener("mousedown", hoverHide);
+document.addEventListener("scroll", hoverHide, true);
+
 function memoForm(r) {
   const m = memoOf(r);
   const p = papers.find((x) => x.id === r.paper_id);
@@ -3171,6 +3288,12 @@ async function settingsForm(tab, msg) {
       <div class="muted small">Asks github.com for the latest release, with nothing but Shinsa's name and version. Nothing is downloaded or installed: a line at the top links to the release page.</div>
       <h3>Support</h3>
       <div class="small">Shinsa is free and open source. If it is useful to you, you can support its development on <a href="https://ko-fi.com/cbriat" target="_blank" rel="noopener">Ko-fi</a>.</div>
+      <h3>On hover</h3>
+      <div class="muted small">What the card shows when you rest the pointer on a reviewer's name or a paper's title, in the table, Today, search and the Timeline. Only what is on this computer is shown: hovering never asks PaperPlaza anything. Untick everything to turn the cards off.</div>
+      <div class="row" style="align-items:flex-start; gap:28px; margin-top:6px">
+        <div><strong class="small">Reviewers</strong>${HOVER_LABELS.filter((h) => h[1] === "reviewer").map(([k, , l]) => `<label class="inline" style="display:block"><input type="checkbox" data-hover="${k}" ${(c.hover || []).includes(k) ? "checked" : ""}> ${l}</label>`).join("")}</div>
+        <div><strong class="small">Papers</strong>${HOVER_LABELS.filter((h) => h[1] === "paper").map(([k, , l]) => `<label class="inline" style="display:block"><input type="checkbox" data-hover="${k}" ${(c.hover || []).includes(k) ? "checked" : ""}> ${l}</label>`).join("")}</div>
+      </div>
       <h3>Table</h3>
       <div class="row"><label class="inline">Show at first <select id="sFilter" style="width:auto">${FILTERS.editor.map(([v, l]) => opt(v, c.table.filter || "open", l)).join("")}</select></label>
         <label class="inline"><input type="checkbox" id="sAll" ${ck(c.table.include_all)}> Papers with any status</label>
@@ -3302,6 +3425,7 @@ async function settingsForm(tab, msg) {
       ...(NATIVE ? { dock: $("sDock").value } : {}),
       icon: (document.querySelector('input[name="sIcon"]:checked') || { value: "" }).value,
       check_updates: $("sUpd").checked,
+      hover: [...document.querySelectorAll("[data-hover]")].filter((b) => b.checked).map((b) => b.dataset.hover),
       notify: { invitations: $("sNInv").checked, notes: $("sNNotes").checked, problems: $("sNProb").checked,
         received: $("sNRec").checked, overdue: $("sNLate").checked, ready: $("sNReady").checked, mine: $("sNMine").checked },
       table: { filter: $("sFilter").value, include_all: $("sAll").checked, hide_tags: !$("sTags").checked },
@@ -3699,7 +3823,7 @@ async function todayForm() {
     $("tdBody").innerHTML = `${j.away ? `<div class="note small">You are away until ${esc(fmt(j.away))}: nothing automatic is sent until then (Settings → Automation).</div>` : ""}
       ${groups.length ? groups.map(([k, l]) => `<h3 style="margin:14px 0 4px">${TODAY_KINDS[k]} <span class="muted small">(${l.length})</span></h3>
         <div class="list">${l.map((x) => `<div class="li" data-td="${items.indexOf(x)}" title="Right-click for what you can do"><div class="grow"><strong>${esc(x.number)}</strong>
-          <span class="muted small">${esc(x.site_name)} · ${esc(x.journal)}${x.who ? ` · ${esc(x.who)}` : ""}</span><div class="small">${esc(x.text)}</div></div>
+          <span class="muted small">${esc(x.site_name)} · ${esc(x.journal)}${x.who ? ` · <span class="hov" ${x.current && x.review_id ? `data-hrev="${esc(x.review_id)}"` : ""}>${esc(x.who)}</span>` : ""}</span><div class="small">${esc(x.text)}</div></div>
           <span class="muted small">${x.current ? "" : x.at ? `as of ${esc(x.at)}` : ""}</span></div>`).join("")}</div>`).join("")
         : `<div class="card muted">Nothing needs you in the lists Shinsa has.</div>`}
       <div class="small muted" style="margin-top:12px">From: ${src || "no list yet"}. ${j.stored ? "Other journals are as last read: open one (right-click a line) to bring it up to date."
@@ -3728,7 +3852,7 @@ async function searchForm() {
     res = j.results || [];
     const groups = Object.keys(SEARCH_KINDS).map((k) => [k, res.filter((r) => r.kind === k)]).filter(([, l]) => l.length);
     $("srBody").innerHTML = (groups.length ? groups.map(([k, l]) => `<h3 style="margin:12px 0 4px">${SEARCH_KINDS[k]} <span class="muted small">(${l.length})</span></h3>
-      <div class="list">${l.map((x) => `<div class="li" data-sr="${res.indexOf(x)}"><div class="grow">${x.number ? `<strong>${esc(x.number)}</strong> ` : ""}${x.title ? esc(x.title) : esc(x.who || "")}
+      <div class="list">${l.map((x) => `<div class="li" data-sr="${res.indexOf(x)}"><div class="grow">${x.number ? `<strong>${esc(x.number)}</strong> ` : ""}${x.title ? esc(x.title) : x.pin && x.site === S.site ? `<span class="hov" data-hpin="${esc(x.pin)}" data-hname="${esc(x.who || "")}">${esc(x.who || "")}</span>` : esc(x.who || "")}
         <span class="muted small">${esc(x.site_name || "")}${x.journal ? ` · ${esc(x.journal)}` : ""}${x.who && x.title ? ` · ${esc(x.who)}` : ""}${x.date ? ` · ${esc(x.date)}` : ""}</span>
         <div class="small muted">${esc(x.text || "")}</div></div></div>`).join("")}</div>`).join("") : `<div class="muted small">Nothing found.</div>`)
       + (j.total > res.length ? `<div class="small muted">The first ${res.length} of ${j.total}: add a word to narrow.</div>` : "")
@@ -4165,7 +4289,7 @@ async function timelineForm() {
         Grade: A (best) to E, from the share of reviews on time (weight 4), the days to answer a request (2.5: 2 days or less is best, 14 or more worst),
         requests not left unanswered (2) and reminders per review (1.5: none is best, 3 or more worst). Shown once two requests are finished.</div>
       <table class="tl-stats tl-rev"><thead><tr>${COLS.map((c) => `<th data-tl-sort="${c[0]}">${c[1]}${c[0] === sortKey ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
-      <tbody>${list.map((x) => `<tr data-tlpin="${esc(x.pin)}">${COLS.map((c) => `<td>${c[2](x)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      <tbody>${list.map((x) => `<tr data-tlpin="${esc(x.pin)}" data-hpin="${esc(x.pin)}" data-hname="${esc(x.name || "")}">${COLS.map((c) => `<td>${c[2](x)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     const nameOf = (pin) => (list.find((x) => x.pin === pin) || {}).name || "";
     for (const tr of document.querySelectorAll("[data-tlpin]")) tr.oncontextmenu = (e) => {
       const pin = tr.dataset.tlpin;

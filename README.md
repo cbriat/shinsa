@@ -301,6 +301,16 @@ papers with an open review, plus new or changed papers) while it is logged in
 as an editor, and the table updates by itself. What is already the case the
 first time Shinsa looks is not announced; each event is announced once.
 
+**Hover cards.** Rest the pointer on a reviewer's name or a paper's title (in
+the table, Today, search results and the Timeline) for a short card: for
+reviewers your memo, your marks and their track record with you (and, if you
+choose, their open reviews with you and this review's dates); for papers the
+authors, the review tally, the decision date and your memos (and, if you
+choose, tags, automatic invitations, keywords and the abstract once read).
+Settings → General → *On hover* chooses what is shown; unticking everything
+turns the cards off. The cards only use what is on this computer: hovering
+never asks PaperPlaza anything.
+
 *Add a memo…* (right-click a review or a queued name) keeps a note for yourself
 about that reviewer on that paper, e.g. "said they will submit by Friday". It
 shows in gray at the top of the row's right-click menu, a ✎ after the name
